@@ -78,7 +78,8 @@ export default async function OverviewPage() {
           action={
             report.brandAccuracy.examples[0] ? (
               <Link
-                href={`/responses?q=${encodeURIComponent(report.brandAccuracy.examples[0].prompt.slice(0, 120))}`}
+                // The most common look-alike domain finds the mixed-up answers themselves (search covers answer text)
+                href={`/responses?q=${encodeURIComponent(report.brandAccuracy.lookalikeDomains[0]?.domain || report.brandAccuracy.examples[0].prompt.slice(0, 120))}`}
                 className="inline-flex min-h-9 items-center gap-1 whitespace-nowrap text-sm font-medium text-amber-900 underline underline-offset-2"
               >
                 See the answers <ArrowRight className="h-4 w-4" aria-hidden />

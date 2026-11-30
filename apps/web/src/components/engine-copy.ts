@@ -132,7 +132,17 @@ export function reasonCopy(kind: string, engines: string[] = [], context: "engin
     case "skipped_after_not_accepted":
       return {
         title: `${list} did not accept the questions`,
-        next: "The page loaded and the account is signed in, but the engine ignored the question sent by the automated browser (its page is changing or failing to load). PrismGEO asks ChatGPT logged out instead when this happens. For the others, capture answers by hand with the PrismGEO Capture extension, add a key or the data provider, and run the audit again later.",
+        // Only ChatGPT has a logged-out fallback; Copilot (copilot.com) keeps automated questions unsent
+        next: [
+          "The page loaded, but the engine ignored the question sent by the automated browser (its page is changing or failing to load).",
+          engines.includes("chatgpt") ? "For ChatGPT, PrismGEO asks logged out instead and retries the signed-in session the next day." : "",
+          engines.includes("copilot")
+            ? "Copilot's page has refused automated questions since November 2026; switch Copilot off in Settings → Engines & access so audits stop trying, and capture its answers by hand with the PrismGEO Capture extension if you need them."
+            : "",
+          engines.some((e) => e !== "chatgpt" && e !== "copilot") ? "For the others, capture answers by hand with the PrismGEO Capture extension, add a key or the data provider, and run the audit again later." : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
         href: "/settings?tab=engines",
         cta: "Capture by hand",
       };
@@ -146,7 +156,7 @@ export function reasonCopy(kind: string, engines: string[] = [], context: "engin
     case "api_budget_reached":
       return {
         title: `${list} waiting for tomorrow's share of your plan`,
-        next: "Your paid plan has a monthly allowance (SerpApi's free plan: 250 searches). PrismGEO spreads it evenly over the month and keeps a small reserve, so it never runs out mid-month; the remaining questions are asked on the next days (the autopilot does it by itself).",
+        next: "Your paid plan has a monthly allowance (SerpApi's free plan: 250 searches per key; several keys add up). PrismGEO spreads it over the month, or uses it up by the day set in Settings → Schedule, and keeps a small reserve; the remaining questions are asked on the next days (the autopilot does it by itself).",
         href: "/settings?tab=schedule",
         cta: "See the autopilot",
       };
