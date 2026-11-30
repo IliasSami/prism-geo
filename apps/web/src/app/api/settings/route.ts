@@ -45,6 +45,8 @@ const DEFAULT_CRAWLER = {
   pacing: "safe",
   // IANA zone the start hour is in; the browser sends its own, the scheduler falls back to the server's
   scheduleTimeZone: "",
+  // SerpApi: 0 = spread the plan over the month; 1–28 = use it up by that day (before a monthly report)
+  serpapiSpendByDay: 0,
 };
 
 const crawlerSchema = z.object({
@@ -61,6 +63,7 @@ const crawlerSchema = z.object({
   scheduleEnabled: z.boolean({ error: "scheduleEnabled must be true or false" }).optional(),
   schedulePromptsPerDay: intSchema(1, 200, "Questions per day").optional(),
   scheduleHour: intSchema(0, 23, "The start hour").optional(),
+  serpapiSpendByDay: intSchema(0, 28, "The SerpApi spend-by day").optional(),
   pacing: z.enum(["safe", "fast"], { error: 'pacing must be "safe" or "fast"' }).optional(),
   desktopNotifications: z.boolean({ error: "desktopNotifications must be true or false" }).optional(),
   scheduleTimeZone: z

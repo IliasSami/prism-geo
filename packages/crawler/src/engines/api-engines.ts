@@ -219,17 +219,19 @@ function overviewText(blocks: any[]): string {
   return lines.join("\n").trim();
 }
 
-async function serpApiOverview(query: string, key: string, opts: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
+async function serpApiOverview(query: string, keys: string, opts: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
+  // `keys` may hold several SerpApi keys; the quota picks the one with room today
+  const key = await spendSerpApi(keys, 1, opts.serpApiPurpose);
   const params = new URLSearchParams({ engine: "google", q: query, hl: (opts.language || "en").slice(0, 2), gl: countryCodeFor(opts.location) || "us", api_key: key });
   if (opts.place || opts.location) params.set("location", (opts.place || opts.location)!);
   if (opts.noCache) params.set("no_cache", "true");
-  await spendSerpApi(key, 1, opts.serpApiPurpose);
   const data = await getJson("SerpApiAio", `https://serpapi.com/search.json?${params}`);
   if (data.error) throw new Error(`[SerpApiAio] ${data.error}`);
   let overview = data.ai_overview;
   // Overviews that load lazily come back as a token for a second request
   if (overview?.page_token && !overview.text_blocks) {
     const more = new URLSearchParams({ engine: "google_ai_overview", page_token: overview.page_token, api_key: key });
+    // The follow-up request is charged to the same key's plan
     await spendSerpApi(key, 1, opts.serpApiPurpose);
     overview = (await getJson("SerpApiAio", `https://serpapi.com/search.json?${more}`)).ai_overview;
   }
@@ -253,13 +255,13 @@ interface SerpBlock {
   text_blocks?: SerpBlock[];
   rows?: string[][];
 }
-async function serpApiAiMode(query: string, key: string, opts: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
+async function serpApiAiMode(query: string, keys: string, opts: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
+  const key = await spendSerpApi(keys, 1, opts.serpApiPurpose);
   const params = new URLSearchParams({ engine: "google_ai_mode", q: query, api_key: key, hl: (opts.language || "en").slice(0, 2) });
   if (opts.place || opts.location) params.set("location", (opts.place || opts.location)!);
   const country = countryCodeFor(opts.location);
   if (country) params.set("gl", country);
   if (opts.noCache) params.set("no_cache", "true");
-  await spendSerpApi(key, 1, opts.serpApiPurpose);
   const data = await getJson("SerpApiAiMode", `https://serpapi.com/search.json?${params}`);
   if (data.error) throw new Error(`[SerpApiAiMode] ${data.error}`);
   const lines: string[] = [];

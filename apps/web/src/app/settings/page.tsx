@@ -68,6 +68,7 @@ interface Crawler {
   scheduleEnabled: boolean;
   schedulePromptsPerDay: number;
   scheduleHour: number;
+  serpapiSpendByDay?: number;
   scheduleTimeZone?: string;
   pacing?: "safe" | "fast";
   desktopNotifications?: boolean;
@@ -127,6 +128,8 @@ function draftProblems(d: Snapshot, brandEdited: boolean): string[] {
   if (proxy && !proxy.includes("••••") && !/^(https?|socks5?):\/\/[^\s]+$/i.test(proxy)) out.push("Proxy URL: use a format like http://user:pass@host:port or socks5://host:port.");
   if (!Number.isInteger(c.schedulePromptsPerDay) || c.schedulePromptsPerDay < 1 || c.schedulePromptsPerDay > 200) out.push("Questions per day: use a whole number from 1 to 200.");
   if (!Number.isInteger(c.scheduleHour) || c.scheduleHour < 0 || c.scheduleHour > 23) out.push("Start hour: use a whole number from 0 to 23.");
+  const spendBy = c.serpapiSpendByDay ?? 0;
+  if (!Number.isInteger(spendBy) || spendBy < 0 || spendBy > 28) out.push("SerpApi spend-by day: use a whole number from 0 to 28.");
   return out;
 }
 
@@ -755,7 +758,7 @@ function Settings() {
                       </a>
                     </>
                   }
-                  hint="Reads AI Overviews and AI Mode without Google's &quot;unusual traffic&quot; blocks. The free plan covers 250 searches a month."
+                  hint="Reads AI Overviews and AI Mode without Google's &quot;unusual traffic&quot; blocks. The free plan covers 250 searches a month. Several keys pool their plans: separate them with commas."
                   placeholder="SerpApi private key"
                   value={byok.serpapi}
                   saved={Boolean(savedKeys.serpapi)}
@@ -895,6 +898,17 @@ function Settings() {
                     className={inputClass}
                     value={crawler.scheduleHour}
                     onChange={(e) => set("crawler", { scheduleHour: Number(e.target.value) })}
+                  />
+                </Field>
+                <Field label="Use the SerpApi plan by day" htmlFor="serpapi-by" hint="0 = spread over the month; 1–28 = use it up by that day, e.g. before a monthly report">
+                  <input
+                    id="serpapi-by"
+                    type="number"
+                    min={0}
+                    max={28}
+                    className={inputClass}
+                    value={crawler.serpapiSpendByDay ?? 0}
+                    onChange={(e) => set("crawler", { serpapiSpendByDay: Number(e.target.value) })}
                   />
                 </Field>
               </div>

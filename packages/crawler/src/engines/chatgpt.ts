@@ -23,15 +23,17 @@ export interface ChatGptEngineResult {
   captureMethod: CaptureMethod;
 }
 
-const ANSWER_SELECTOR = "[data-message-author-role='assistant'], [data-prism-answer]";
+// data-message-role: the chat UI seen live 2026-11-30 (logged out and signed in) renamed the role attribute
+const ANSWER_SELECTOR = "[data-message-author-role='assistant'], [data-message-role='assistant'], [data-prism-answer]";
 
 /**
  * The logged-out UI has no role attributes; each assistant turn follows a visually hidden
  * "ChatGPT said:" heading. Tag that heading's turn container so it can be selected.
  */
 const MARK_ANSWER = () => {
+  // Since 2026-11-30 the heading is empty and carries the words in aria-label instead
   const headings = [...document.querySelectorAll("h1, h2, h3, h4, h5, h6, .sr-only")].filter((h) =>
-    /^ChatGPT said:?$/i.test((h.textContent || "").trim())
+    /^ChatGPT said:?$/i.test((h.textContent || h.getAttribute("aria-label") || "").trim())
   );
   const heading = headings[headings.length - 1];
   if (heading?.parentElement) heading.parentElement.setAttribute("data-prism-answer", "1");
@@ -39,7 +41,8 @@ const MARK_ANSWER = () => {
 };
 
 /** The question was sent: a user turn exists (signed in) or a "You said:" heading (logged out). */
-const QUESTION_SENT = () => !!document.querySelector("[data-message-author-role='user']") || /\bYou said:?/.test(document.body.innerText);
+const QUESTION_SENT = () =>
+  !!document.querySelector("[data-message-author-role='user'], [data-message-role='user'], [aria-label^='You said']") || /\bYou said:?/.test(document.body.innerText);
 
 /**
  * A first-use intro dialog (seen live 2026-11-01 on a signed-in account: "Temporary chat … Continue")
@@ -68,7 +71,11 @@ async function ask(page: Page, query: string, signedIn: boolean) {
   await page.goto(`https://chatgpt.com/?${fresh}q=${encodeURIComponent(query)}`, { waitUntil: "domcontentloaded", timeout: 30000 });
   await sendPastIntroDialog(page);
   await page
-    .waitForFunction(() => document.body.innerText.includes("ChatGPT said") || !!document.querySelector("[data-message-author-role='assistant']"), null, { timeout: 45000 })
+    .waitForFunction(
+      () => document.body.innerText.includes("ChatGPT said") || !!document.querySelector("[data-message-author-role='assistant'], [data-message-role='assistant']"),
+      null,
+      { timeout: 45000 }
+    )
     .catch(() => null);
   await page.evaluate(MARK_ANSWER);
   await assertNotBlocked(page, "ChatGptCrawler", ANSWER_SELECTOR);
