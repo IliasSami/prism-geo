@@ -771,7 +771,7 @@ export class CrawlerOrchestrator {
           let spent = viaApi || pacingScale === 0 ? null : budgetExhausted(engine, usesSignedIn(engine));
           // Over the hourly cap: wait for room within the hour (the audit carries on by itself);
           // only the daily cap ends the engine's part of the audit
-          while (spent?.window === "hour" && !(mode === "hybrid" && apiAllowed(engine)) && !stopRequests.has(batchId)) {
+          while (spent?.window === "hour" && !keyUsable() && !stopRequests.has(batchId)) {
             updateBatch(batchId, { currentEngine: engine, currentPrompt: `Pacing: ${ENGINES[engine].label} reached its safe hourly limit (${spent.limit}); continuing when the hour allows` });
             await new Promise((r) => setTimeout(r, 60_000));
             // The question was paused or deleted while waiting: only it is skipped, not the engine
@@ -789,7 +789,8 @@ export class CrawlerOrchestrator {
             return;
           }
           if (spent) {
-            if (mode === "hybrid" && apiAllowed(engine)) viaApi = true;
+            // Only while the key still works: a refused key handed the engine to the browser for good
+            if (keyUsable()) viaApi = true;
             else {
               stopped = {
                 kind: "budget_reached",
@@ -873,6 +874,14 @@ export class CrawlerOrchestrator {
             // A rejected key stays rejected: no more paid calls for this engine in this audit
             if (failure.kind === "api_key_rejected") {
               keyRejected = true;
+              // Hybrid: a refused paid route (empty balance, revoked key) hands the engine back to its
+              // browser route, and this question is asked there instead of being lost
+              if (mode === "hybrid" && engine !== "google_ai_mode" && plans.get(engine)!.browser) {
+                if (viaApi) console.warn(`[CrawlerOrchestrator] ${engine}: paid route refused (${failure.message}); continuing in the browser`);
+                viaApi = false;
+                items.push({ prompt, runIdx });
+                return;
+              }
               if (viaApi) stopped = { kind: "api_key_rejected", message: `Not run: ${failure.message}` };
             }
             // A human check or sign-in: hold this engine for a person, then ask the question again
@@ -971,8 +980,10 @@ export class CrawlerOrchestrator {
 
         let next = 0;
         await Promise.all(
-          Array.from({ length: Math.max(1, Math.min(workers, items.length)) }, async () => {
+          Array.from({ length: Math.max(1, Math.min(workers, items.length)) }, async (_, worker) => {
             while (next < items.length) {
+              // Parallel workers serve a paid route only; once the engine is on its browser, one page at a time
+              if (worker > 0 && !viaApi) return;
               const { prompt, runIdx } = items[next++];
               // An unexpected throw (e.g. a busy database) fails this question and stops this engine only
               await processItem(prompt, runIdx).catch(async (err) => {
