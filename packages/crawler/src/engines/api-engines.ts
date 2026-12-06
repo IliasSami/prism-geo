@@ -32,9 +32,12 @@ export type ApiRoute =
 
 /**
  * Which paid route answers an engine, or null when none is saved. DataForSEO captures what the
- * consumer interface showed, so it is preferred for ChatGPT, Gemini and Google AI Overviews over
- * a model API. For Perplexity both routes are the Sonar API; the user's own Perplexity key is used
- * first (no provider fee), DataForSEO otherwise.
+ * consumer interface showed, so it is preferred for ChatGPT and Gemini over a model API. For the
+ * Google engines SerpApi comes first: it reads the same Google page, and its free monthly searches
+ * cost nothing, while every DataForSEO answer is charged to a prepaid balance that ChatGPT and
+ * Gemini need (SerpApi already rations its searches by day). DataForSEO answers Google only when
+ * no SerpApi key is saved. For Perplexity both routes are the Sonar API; the user's own Perplexity
+ * key is used first (no provider fee), DataForSEO otherwise.
  */
 export function apiRouteFor(engine: string, keys: ApiKeys): ApiRoute | null {
   const dfs = keys.dataforseo?.trim() || "";
@@ -45,10 +48,10 @@ export function apiRouteFor(engine: string, keys: ApiKeys): ApiRoute | null {
   const provider = dfs ? ({ kind: "dataforseo", credential: dfs } as const) : null;
   if (engine === "chatgpt") return provider || own("openai");
   if (engine === "gemini") return provider || own("gemini");
-  if (engine === "google_aio") return provider || own("serpapi");
+  if (engine === "google_aio") return own("serpapi") || provider;
   // SerpApi before Apify: SerpApi's free plan covers a few hundred searches a month, while Apify
   // charges its free plan far more per AI Mode answer than its paid plans
-  if (engine === "google_ai_mode") return provider || own("serpapi") || own("apify");
+  if (engine === "google_ai_mode") return own("serpapi") || provider || own("apify");
   if (engine === "perplexity") return own("perplexity") || provider;
   return null;
 }

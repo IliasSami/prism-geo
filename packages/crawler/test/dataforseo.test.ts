@@ -163,16 +163,19 @@ test("status codes map to PrismGEO failure kinds; nothing is filled in", async (
   assert.equal(never.calls.length, 0);
 });
 
-test("routing: DataForSEO is preferred where it captures the real interface; Perplexity prefers the user's own key", () => {
+test("routing: DataForSEO for ChatGPT and Gemini; SerpApi first for Google; Perplexity prefers the user's own key", () => {
   const all = { dataforseo: "a@b.co:pw", openai: "sk-1", gemini: "g-1", serpapi: "s-1", perplexity: "p-1" };
   assert.equal(apiRouteFor("chatgpt", all)?.kind, "dataforseo");
   assert.equal(apiRouteFor("gemini", all)?.kind, "dataforseo");
-  assert.equal(apiRouteFor("google_aio", all)?.kind, "dataforseo");
+  // The prepaid DataForSEO balance is kept for the chat engines while a SerpApi key can read Google
+  assert.equal(apiRouteFor("google_aio", all)?.kind, "serpapi");
+  assert.equal(apiRouteFor("google_ai_mode", all)?.kind, "serpapi");
+  assert.equal(apiRouteFor("google_aio", { dataforseo: "a@b.co:pw" })?.kind, "dataforseo");
   assert.equal(apiRouteFor("perplexity", all)?.kind, "perplexity");
   assert.equal(apiRouteFor("perplexity", { dataforseo: "a@b.co:pw" })?.kind, "dataforseo");
   assert.equal(apiRouteFor("chatgpt", { openai: "sk-1" })?.kind, "openai");
   assert.equal(apiRouteFor("copilot", all), null);
-  assert.equal(apiRouteLabel("google_aio", all), "DataForSEO");
+  assert.equal(apiRouteLabel("google_aio", all), "SerpApi");
   assert.equal(apiRouteLabel("chatgpt", {}), null);
 });
 
@@ -209,8 +212,9 @@ test("Google AI Mode through DataForSEO: its own endpoint, item and top-level re
   await assert.rejects(runDataForSeo("google_ai_mode", "q", "a@b.co:pw", {}, empty.impl), (e: Error) => !(e instanceof NoAiOverviewError) && /No extractable response/.test(e.message));
 });
 
-test("Google AI Mode through SerpApi: typed text blocks and references; DataForSEO is preferred when both are saved", async () => {
-  assert.equal(apiRouteFor("google_ai_mode", { serpapi: "s", dataforseo: "a@b.co:pw" })?.kind, "dataforseo");
+test("Google AI Mode through SerpApi: typed text blocks and references; SerpApi is preferred when both are saved", async () => {
+  assert.equal(apiRouteFor("google_ai_mode", { serpapi: "s", dataforseo: "a@b.co:pw" })?.kind, "serpapi");
+  assert.equal(apiRouteFor("google_ai_mode", { dataforseo: "a@b.co:pw" })?.kind, "dataforseo");
   assert.equal(apiRouteFor("google_ai_mode", { serpapi: "s" })?.kind, "serpapi");
   const original = globalThis.fetch;
   let url = "";

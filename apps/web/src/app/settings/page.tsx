@@ -697,7 +697,8 @@ function Settings() {
                     <a href="https://dataforseo.com/pricing/ai-optimization/llm-scraper" target="_blank" rel="noreferrer" className="text-accent-700 hover:underline">
                       current prices
                     </a>
-                    ). Answers are labelled &quot;provider&quot; so they are never mixed silently with browser or API captures.
+                    ). Answers are labelled &quot;provider&quot; so they are never mixed silently with browser or API captures. When a SerpApi key is
+                    saved, Google AI Overviews and AI Mode use SerpApi first, so the balance goes to ChatGPT and Gemini.
                   </>
                 }
               />
