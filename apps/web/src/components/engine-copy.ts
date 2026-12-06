@@ -155,8 +155,8 @@ export function reasonCopy(kind: string, engines: string[] = [], context: "engin
       };
     case "api_budget_reached":
       return {
-        title: `${list} waiting for tomorrow's share of your plan`,
-        next: "Your paid plan has a monthly allowance (SerpApi's free plan: 250 searches per key; several keys add up). PrismGEO spreads it over the month, or uses it up by the day set in Settings → Schedule, and keeps a small reserve; the remaining questions are asked on the next days (the autopilot does it by itself).",
+        title: `${list} waiting: today's free share or paid limit is used, or the DataForSEO balance is empty`,
+        next: "Free first: free key allowances (SerpApi's free plan: 250 searches per key a month, spread over the days or used up by the day set in Settings → Schedule) and then paid routes up to your daily paid limit (Settings → Schedule). When those are used, the browser carries on if it has room, and the rest is asked on the next days. If the engine's details mention the DataForSEO balance, top it up at app.dataforseo.com.",
         href: "/settings?tab=schedule",
         cta: "See the autopilot",
       };

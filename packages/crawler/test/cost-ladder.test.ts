@@ -82,10 +82,12 @@ test("when SerpApi's free share for today is used, DataForSEO answers; with the 
   }
 });
 
-test("a refused paid route falls through to the next one; with none left the key error is reported", async () => {
+test("an empty DataForSEO balance is a spent allowance (top up), a refused login is a key error", async () => {
   const original = globalThis.fetch;
-  globalThis.fetch = (async () => new Response(JSON.stringify({ status_code: 40200, status_message: "Payment Required.", tasks: [] }))) as typeof fetch;
   try {
+    globalThis.fetch = (async () => new Response(JSON.stringify({ status_code: 40200, status_message: "Payment Required.", tasks: [] }))) as typeof fetch;
+    await assert.rejects(runApiEngine("chatgpt", "q", { dataforseo: "l:p" }), (e: Error) => e instanceof PaidBudgetError && /top it up/.test(e.message));
+    globalThis.fetch = (async () => new Response(JSON.stringify({ status_code: 40100, status_message: "not authorized", tasks: [] }))) as typeof fetch;
     await assert.rejects(runApiEngine("chatgpt", "q", { dataforseo: "l:p" }), ApiKeyRejectedError);
   } finally {
     globalThis.fetch = original;
