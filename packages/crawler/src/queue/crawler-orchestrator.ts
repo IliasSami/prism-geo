@@ -26,6 +26,7 @@ import { connectionCountry, countryName, planRoutes } from "../engines/location"
 import { blockGroup, browserCoolingDown, clearBrowserCooldown, recordBrowserBlock, recordBrowserSuccess, untilText } from "../engines/block-memory";
 import { canShowWindow, checkWindowState } from "../engines/check-window";
 import { ApiBudgetError } from "../engines/serpapi-quota";
+import { browserAnswersUsable } from "../engines/cost-ladder";
 import { budgetExhausted, enginePolicy } from "../engines/budgets";
 import {
   addPendingPrompts,
@@ -447,7 +448,8 @@ export class CrawlerOrchestrator {
     // A language not spoken in the chosen country falls back to the country's main one
     // An optional place inside the country (Google's canonical name), used only when it is in that country
     const place = placeInCountry(engineSettings.searchPlace, searchLocation);
-    const providerOptions = { location: searchLocation, place: place || undefined, language: languageFor(searchLocation, engineSettings.providerLanguage) };
+    // "Only search from the search location": key routes that cannot choose a country are skipped too
+    const providerOptions = { location: searchLocation, place: place || undefined, language: languageFor(searchLocation, engineSettings.providerLanguage), locatedOnly: engineSettings.strictLocation === true };
     const targetCountry = countryCodeFor(searchLocation);
     // Google answers from here count as asked from the search location only once calibration showed it
     const uuleTrusted = uuleCalibrationTrusted(targetCountry);
@@ -505,7 +507,8 @@ export class CrawlerOrchestrator {
           // Google's own location signal (uule, gl, hl), as location checkers such as valentin.app
           // use it: approximately in the market. Only "Only search from here" needs a passing calibration
           browserLocated: engine === "google_aio" && (uuleTrusted || !strictLocation),
-          apiRoute: hasApi(engine) ? apiRouteLocation(engine, apiKeys) : null,
+          apiRoute: hasApi(engine) ? apiRouteLocation(engine, apiKeys, strictLocation) : null,
+          browserUsable: engine === "google_ai_mode" || browserAnswersUsable(engine),
         }),
       ])
     );
@@ -669,8 +672,10 @@ export class CrawlerOrchestrator {
         const noHoldKinds = new Set<ActionKind>();
         /** The API key was refused: no more paid calls for this engine in this audit. */
         let keyRejected = false;
+        /** Every key route's allowance for today is used: the browser carries on alone. */
+        let apiSpent = false;
         /** Hybrid mode with a usable key: a failing browser falls back to the API instead of waiting. */
-        const keyUsable = () => mode === "hybrid" && apiAllowed(engine) && !keyRejected;
+        const keyUsable = () => mode === "hybrid" && apiAllowed(engine) && !keyRejected && !apiSpent;
         /**
          * Holds this engine until a person completes the request (true) or the wait ends (false).
          * Parallel workers share one wait. The other engines keep running meanwhile.
@@ -767,11 +772,11 @@ export class CrawlerOrchestrator {
             return;
           }
           // A free engine's hourly or daily budget (see budgets.ts) protects the account and this
-          // computer's address; a key in hybrid mode takes over, otherwise the rest waits for later
+          // computer's address. Cost ladder: the hourly cap is waited out (free, the audit carries on
+          // by itself); only when the free daily budget is used does a key route take over in hybrid
+          // mode, otherwise the rest waits for later
           let spent = viaApi || pacingScale === 0 ? null : budgetExhausted(engine, usesSignedIn(engine));
-          // Over the hourly cap: wait for room within the hour (the audit carries on by itself);
-          // only the daily cap ends the engine's part of the audit
-          while (spent?.window === "hour" && !keyUsable() && !stopRequests.has(batchId)) {
+          while (spent?.window === "hour" && !stopRequests.has(batchId)) {
             updateBatch(batchId, { currentEngine: engine, currentPrompt: `Pacing: ${ENGINES[engine].label} reached its safe hourly limit (${spent.limit}); continuing when the hour allows` });
             await new Promise((r) => setTimeout(r, 60_000));
             // The question was paused or deleted while waiting: only it is skipped, not the engine
@@ -883,6 +888,18 @@ export class CrawlerOrchestrator {
                 return;
               }
               if (viaApi) stopped = { kind: "api_key_rejected", message: `Not run: ${failure.message}` };
+            }
+            // Every key route's allowance for today is used (SerpApi's share, the paid cap). Hybrid: the
+            // free browser takes the engine back while it still has room, and this question is asked there
+            if (failure.kind === "api_budget_reached" && viaApi) {
+              const browserRoom = mode === "hybrid" && engine !== "google_ai_mode" && plans.get(engine)!.browser && !browserCoolingDown(engine) && !(pacingScale > 0 && budgetExhausted(engine, usesSignedIn(engine))?.window === "day");
+              if (browserRoom) {
+                console.warn(`[CrawlerOrchestrator] ${engine}: key routes spent for today (${failure.message}); continuing in the browser`);
+                viaApi = false;
+                apiSpent = true;
+                items.push({ prompt, runIdx });
+                return;
+              }
             }
             // A human check or sign-in: hold this engine for a person, then ask the question again
             const personKind = failure.kind === "blocked" && !viaApi ? needsPerson(failure.message) : null;
@@ -1110,6 +1127,7 @@ export class CrawlerOrchestrator {
     // Provenance of provider captures: who captured it, what it cost, which model answered
     if (engineResult.provider) flags.provider = engineResult.provider;
     if (typeof engineResult.costUsd === "number" && engineResult.costUsd > 0) flags.costUsd = engineResult.costUsd;
+    if (engineResult.costEstimated) flags.costEstimated = true;
     if (engineResult.model) flags.model = engineResult.model;
     // Country the question was asked from ("US"), so answers from outside the market can be told apart
     if (engineResult.searchedFrom) flags.searchedFrom = engineResult.searchedFrom.toUpperCase();

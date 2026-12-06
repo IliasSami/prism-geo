@@ -39,20 +39,24 @@ test("only searching from the US: a browser counts only when this computer conne
   assert.deepEqual(planRoutes({ ...base, engineLabel: "Google AI Mode", hasBrowser: false, connection: "bd", apiRoute: "interface" }), { browser: false, api: true });
 });
 
-test("with the switch off (the default) audits run as before, with the right-country interface first", () => {
+test("with the switch off (the default) the free browser goes first; the right-country interface only when the browser's answers are not usable", () => {
   // No paid route, or one that is not the engine's own page: exactly as before
   assert.deepEqual(planRoutes({ ...base, strict: false, connection: "bd", apiRoute: null }), { browser: true, api: false });
   assert.deepEqual(planRoutes({ ...base, strict: false, connection: "bd", apiRoute: "unlocated" }), { browser: true, api: true });
   assert.deepEqual(planRoutes({ ...base, strict: false, connection: "bd", apiRoute: "model" }), { browser: true, api: true });
-  // The same page captured from the US beats a browser in Bangladesh
-  assert.deepEqual(planRoutes({ ...base, strict: false, connection: "bd", apiRoute: "interface" }), { browser: true, api: true, preferApi: true });
+  // Cost ladder: a usable browser in Bangladesh is free, so it goes first; paid routes take over when it is spent
+  assert.deepEqual(planRoutes({ ...base, strict: false, connection: "bd", apiRoute: "interface" }), { browser: true, api: true });
+  // Most of its recent answers were tailored to Bangladesh (and left out): the same page captured from the US goes first
+  assert.deepEqual(planRoutes({ ...base, strict: false, connection: "bd", apiRoute: "interface", browserUsable: false }), { browser: true, api: true, preferApi: true });
   // In the US the browser stays first
   assert.deepEqual(planRoutes({ ...base, strict: false, connection: "us", apiRoute: "interface" }), { browser: true, api: true });
 });
 
 test("which paid routes can be asked from a chosen country", () => {
   assert.equal(apiRouteTargetsLocation("gemini", { gemini: "k" }), false);
-  assert.equal(apiRouteTargetsLocation("gemini", { gemini: "k", dataforseo: "l:p" }), true);
+  // The free Gemini key goes first but cannot choose a country; "only from the search location" uses DataForSEO
+  assert.equal(apiRouteTargetsLocation("gemini", { gemini: "k", dataforseo: "l:p" }), false);
+  assert.equal(apiRouteTargetsLocation("gemini", { gemini: "k", dataforseo: "l:p" }, true), true);
   assert.equal(apiRouteTargetsLocation("chatgpt", { openai: "k" }), true);
   assert.equal(apiRouteTargetsLocation("perplexity", { perplexity: "k" }), true);
   assert.equal(apiRouteTargetsLocation("google_aio", { serpapi: "k" }), true);

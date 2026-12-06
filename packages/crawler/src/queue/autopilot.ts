@@ -7,7 +7,8 @@ import { openActionFor } from "./action-requests";
 import { browserCoolingDown } from "../engines/block-memory";
 import { budgetExhausted, budgetLeftToday } from "../engines/budgets";
 import { isProfileConnected } from "../engines/profiles";
-import { apiRouteFor, type ApiKeys } from "../engines/api-engines";
+import { apiRouteFor, apiRoutesFor, type ApiKeys } from "../engines/api-engines";
+import { paidAnswersLeftToday } from "../engines/cost-ladder";
 import { refreshSerpApiQuota, serpApiBudgetState } from "../engines/serpapi-quota";
 import { chatGptSignedInUsable } from "../engines/chatgpt";
 import { notifyDesktop } from "../engines/notify";
@@ -94,23 +95,32 @@ export function engineRoom(engine: EngineName, brandId: string, now = Date.now()
   const refused = lastNotAccepted(engine);
   if (refused && now - refused < NOT_ACCEPTED_PAUSE_MS) return { room: 0, waiting: `${label}'s page did not accept questions recently; tried again after ${new Date(refused + NOT_ACCEPTED_PAUSE_MS).toISOString().slice(11, 16)} UTC` };
 
-  // Engines answered through a paid route (always for AI Mode and in "keys only" mode; in hybrid
-  // mode while the browser route rests after a block): the SerpApi plan's daily share, or a slice
-  // for pay-as-you-go. Sizing these by the browser budget started empty audits every few minutes.
-  const resting = browserCoolingDown(engine, now);
-  if (route && (engine === "google_ai_mode" || settings.mode === "byok" || resting)) {
-    if (route.kind === "serpapi") {
+  // Cost ladder (cost-ladder.ts): the free browser first, within its safe daily budget; then the key
+  // routes, cheapest first: SerpApi's free daily share, then paid answers within today's paid cap.
+  // Key routes size the slice for AI Mode (no browser route), in "keys only" mode, while the browser
+  // rests after a block, and once the browser's free daily budget is used. Sizing these by the
+  // browser budget started empty audits every few minutes.
+  const keyRoom = (): { room: number; waiting: string | null } => {
+    const kinds = apiRoutesFor(engine, keys).map((r) => r.kind);
+    let quota = 0;
+    if (kinds.includes("serpapi")) {
       const b = serpApiBudgetState(new Date(now));
-      // AI Overviews may take two searches each
-      const room = Math.max(0, b.allowanceToday - b.usedToday);
-      return room > 0 ? { room, waiting: null } : { room: 0, waiting: `${label}: today's SerpApi share is used; continues tomorrow` };
+      quota = Math.max(0, b.allowanceToday - b.usedToday);
     }
-    return { room: PAID_SLICE, waiting: null };
-  }
+    if (kinds.includes("gemini")) quota = Math.max(quota, PAID_SLICE); // the free tier has its own per-minute limits
+    const hasPaid = kinds.some((k) => k !== "serpapi" && k !== "gemini");
+    const paid = Math.min(PAID_SLICE, paidAnswersLeftToday(kinds, new Date(now)));
+    const room = Math.min(PAID_SLICE, quota + paid);
+    if (room > 0) return { room, waiting: null };
+    const free = kinds.includes("serpapi") ? "today's SerpApi share" : "today's free allowance";
+    return { room: 0, waiting: `${label}: ${free}${hasPaid ? " and today's paid limit are" : " is"} used; continues tomorrow` };
+  };
+  const resting = browserCoolingDown(engine, now);
+  if (route && (engine === "google_ai_mode" || settings.mode === "byok" || resting)) return keyRoom();
   if (resting && browserOnly) return { room: 0, waiting: `${label} rests after a block until ${resting.until.slice(11, 16)} UTC` };
   const signedIn = engine === "chatgpt" ? chatGptSignedInUsable(now) : isProfileConnected(engine);
   const day = budgetExhausted(engine, signedIn, now);
-  if (day?.window === "day") return { room: 0, waiting: `${label} reached its safe daily limit; continues tomorrow` };
+  if (day?.window === "day") return route ? keyRoom() : { room: 0, waiting: `${label} reached its safe daily limit; continues tomorrow` };
   // The hourly cap is handled inside the audit (it waits); what is left of the day decides the slice
   const left = budgetLeftToday(engine, signedIn, now);
   return { room: Number.isFinite(left) ? left : PAID_SLICE, waiting: null };

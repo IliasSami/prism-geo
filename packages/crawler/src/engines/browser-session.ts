@@ -43,6 +43,8 @@ export interface EngineAnswer {
   provider?: string;
   /** What the provider charged for this answer, in USD. */
   costUsd?: number;
+  /** The cost is an estimate (the route reports no price), used for the daily paid cap. */
+  costEstimated?: boolean;
   /** Model the engine or provider reported, when known. */
   model?: string;
   /** Which Google AI answer filled the results page: an AI Overview, or an AI Mode reply Google showed in its place. */

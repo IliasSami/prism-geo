@@ -34,9 +34,9 @@ const TABS: TabItem<TabId>[] = [
 const MODES = [
   {
     id: "hybrid",
-    title: "Browser, then key if blocked",
+    title: "Free first, then keys",
     badge: "Recommended",
-    desc: "Asks the real apps in a browser; when an engine blocks a question, that one is answered through its API key or the data provider. Until you save one it works exactly like free browser mode.",
+    desc: "Cheapest route first: the real apps in a browser on this machine (free), then free key allowances (SerpApi's free plan, a Gemini AI Studio key), and paid routes (DataForSEO, OpenAI, Perplexity, Apify) only when those are used up or blocked, within your daily paid limit (Schedule). Until you save a key it works exactly like free browser mode.",
   },
   {
     id: "stealth",
@@ -69,6 +69,7 @@ interface Crawler {
   schedulePromptsPerDay: number;
   scheduleHour: number;
   serpapiSpendByDay?: number;
+  paidDailyLimitUsd?: number;
   scheduleTimeZone?: string;
   pacing?: "safe" | "fast";
   desktopNotifications?: boolean;
@@ -130,6 +131,8 @@ function draftProblems(d: Snapshot, brandEdited: boolean): string[] {
   if (!Number.isInteger(c.scheduleHour) || c.scheduleHour < 0 || c.scheduleHour > 23) out.push("Start hour: use a whole number from 0 to 23.");
   const spendBy = c.serpapiSpendByDay ?? 0;
   if (!Number.isInteger(spendBy) || spendBy < 0 || spendBy > 28) out.push("SerpApi spend-by day: use a whole number from 0 to 28.");
+  const paidCap = c.paidDailyLimitUsd ?? 0.5;
+  if (!Number.isFinite(paidCap) || paidCap < 0 || paidCap > 100) out.push("Paid answers per day: use an amount from $0 to $100.");
   return out;
 }
 
@@ -910,6 +913,22 @@ function Settings() {
                     className={inputClass}
                     value={crawler.serpapiSpendByDay ?? 0}
                     onChange={(e) => set("crawler", { serpapiSpendByDay: Number(e.target.value) })}
+                  />
+                </Field>
+                <Field
+                  label="Paid answers, at most per day (USD)"
+                  htmlFor="paid-cap"
+                  hint="Free first: the browser on this computer, then SerpApi's free plan. Paid routes (DataForSEO, OpenAI, Perplexity, Apify) only answer once those are used, up to this amount a day. 0 = never pay."
+                >
+                  <input
+                    id="paid-cap"
+                    type="number"
+                    min={0}
+                    max={100}
+                    step={0.05}
+                    className={inputClass}
+                    value={crawler.paidDailyLimitUsd ?? 0.5}
+                    onChange={(e) => set("crawler", { paidDailyLimitUsd: Number(e.target.value) })}
                   />
                 </Field>
               </div>

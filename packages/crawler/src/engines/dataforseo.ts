@@ -30,6 +30,8 @@ export interface DataForSeoOptions {
   place?: string;
   /** Language code, e.g. "en". */
   language?: string;
+  /** Only routes that can ask from the chosen country ("Only search from the search location"); skips Gemini's API. */
+  locatedOnly?: boolean;
   /** Perplexity model for LLM Responses (default "sonar"). */
   perplexityModel?: string;
   /** SerpApi: "audit" spends today's share of the plan, "reserve" (calibration) the monthly reserve. */

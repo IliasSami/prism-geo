@@ -47,6 +47,9 @@ const DEFAULT_CRAWLER = {
   scheduleTimeZone: "",
   // SerpApi: 0 = spread the plan over the month; 1–28 = use it up by that day (before a monthly report)
   serpapiSpendByDay: 0,
+  // Cost ladder: USD a day that paid routes (DataForSEO, OpenAI, Perplexity, Apify) may spend once the
+  // free browser budget and free key allowances are used; 0 = never pay
+  paidDailyLimitUsd: 0.5,
 };
 
 const crawlerSchema = z.object({
@@ -64,6 +67,11 @@ const crawlerSchema = z.object({
   schedulePromptsPerDay: intSchema(1, 200, "Questions per day").optional(),
   scheduleHour: intSchema(0, 23, "The start hour").optional(),
   serpapiSpendByDay: intSchema(0, 28, "The SerpApi spend-by day").optional(),
+  paidDailyLimitUsd: z
+    .number({ error: "The daily limit for paid answers must be a number" })
+    .min(0, "The daily limit for paid answers cannot be negative")
+    .max(100, "The daily limit for paid answers can be at most $100")
+    .optional(),
   pacing: z.enum(["safe", "fast"], { error: 'pacing must be "safe" or "fast"' }).optional(),
   desktopNotifications: z.boolean({ error: "desktopNotifications must be true or false" }).optional(),
   scheduleTimeZone: z

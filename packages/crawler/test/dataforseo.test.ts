@@ -163,10 +163,12 @@ test("status codes map to PrismGEO failure kinds; nothing is filled in", async (
   assert.equal(never.calls.length, 0);
 });
 
-test("routing: DataForSEO for ChatGPT and Gemini; SerpApi first for Google; Perplexity prefers the user's own key", () => {
+test("routing: free allowances first (SerpApi, a Gemini key), then DataForSEO; Perplexity prefers the user's own key", () => {
   const all = { dataforseo: "a@b.co:pw", openai: "sk-1", gemini: "g-1", serpapi: "s-1", perplexity: "p-1" };
   assert.equal(apiRouteFor("chatgpt", all)?.kind, "dataforseo");
-  assert.equal(apiRouteFor("gemini", all)?.kind, "dataforseo");
+  // A Gemini AI Studio key's free tier comes before paid DataForSEO (cost ladder)
+  assert.equal(apiRouteFor("gemini", all)?.kind, "gemini");
+  assert.equal(apiRouteFor("gemini", { dataforseo: "a@b.co:pw", openai: "sk-1" })?.kind, "dataforseo");
   // The prepaid DataForSEO balance is kept for the chat engines while a SerpApi key can read Google
   assert.equal(apiRouteFor("google_aio", all)?.kind, "serpapi");
   assert.equal(apiRouteFor("google_ai_mode", all)?.kind, "serpapi");
