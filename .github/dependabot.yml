@@ -4,16 +4,20 @@ updates:
     directory: /
     schedule: { interval: weekly }
     open-pull-requests-limit: 5
-    # Major versions (TypeScript, Tailwind, Next.js…) need migration work: upgrade them deliberately
     ignore:
+      # Major versions (TypeScript, Tailwind, Next.js…) need migration work: upgrade them deliberately
       - dependency-name: "*"
         update-types: ["version-update:semver-major"]
+      # Playwright must match the Dockerfile's image tag (CI checks it): bump both together by hand
+      - dependency-name: "playwright"
     groups:
       minor-and-patch:
         update-types: [minor, patch]
   - package-ecosystem: github-actions
     directory: /
     schedule: { interval: weekly }
-  - package-ecosystem: docker
-    directory: /
-    schedule: { interval: weekly }
+    groups:
+      actions:
+        patterns: ["*"]
+  # No docker entry: the only base image is Playwright's, whose tag follows the locked
+  # playwright package (see CONTRIBUTING.md).

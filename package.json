@@ -1,6 +1,6 @@
 {
   "name": "prism-geo-monorepo",
-  "version": "1.0.0-beta.4",
+  "version": "1.0.0-beta.5",
   "private": true,
   "description": "PrismGEO: track how AI assistants name your brand (self-hosted, open source)",
   "scripts": {
@@ -36,6 +36,7 @@
   "pnpm": {
     "overrides": {
       "undici": "^7.30.1",
+      "cross-spawn": "^7.1.1",
       "postcss": "^8.5.23",
       "postcss-selector-parser": "^6.1.5"
     },

@@ -60,4 +60,6 @@ jobs:
       - uses: softprops/action-gh-release@v3
         with:
           body_path: notes.md
-          prerelease: ${{ contains(github.ref_name, '-') }}
+          # Public betas are the current release (shown as Latest); alpha and rc tags are pre-releases
+          prerelease: ${{ contains(github.ref_name, '-alpha') || contains(github.ref_name, '-rc') }}
+          make_latest: ${{ !contains(github.ref_name, '-alpha') && !contains(github.ref_name, '-rc') }}
