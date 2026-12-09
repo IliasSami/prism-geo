@@ -9,7 +9,8 @@ ARG PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.65.1-noble
 FROM ${PLAYWRIGHT_IMAGE} AS build
 WORKDIR /app
 ENV CI=true NEXT_TELEMETRY_DISABLED=1
-RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
+# Node 25+ ships without corepack, so pnpm is installed from npm at the version package.json pins
+RUN npm install -g pnpm@10.34.9 && pnpm --version
 
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/web/package.json apps/web/
@@ -38,7 +39,8 @@ ENV NODE_ENV=production \
     PRISMGEO_PORT=3333 \
     PRISMGEO_DB_PATH=/app/data/prismgeo.db
 WORKDIR /app
-RUN corepack enable && corepack prepare pnpm@10.34.9 --activate
+# Node 25+ ships without corepack, so pnpm is installed from npm at the version package.json pins
+RUN npm install -g pnpm@10.34.9 && pnpm --version
 COPY pnpm-lock.yaml pnpm-workspace.yaml package.json ./
 COPY apps/web/package.json apps/web/
 COPY packages/core/package.json packages/core/
