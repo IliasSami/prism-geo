@@ -8,7 +8,7 @@ import { browserCoolingDown } from "../engines/block-memory";
 import { budgetExhausted, budgetLeftToday } from "../engines/budgets";
 import { isProfileConnected } from "../engines/profiles";
 import { apiRouteFor, apiRoutesFor, type ApiKeys } from "../engines/api-engines";
-import { paidAnswersLeftToday } from "../engines/cost-ladder";
+import { paidAnswersLeftToday, paidRouteEmpty } from "../engines/cost-ladder";
 import { refreshSerpApiQuota, serpApiBudgetState } from "../engines/serpapi-quota";
 import { chatGptSignedInUsable } from "../engines/chatgpt";
 import { notifyDesktop } from "../engines/notify";
@@ -113,6 +113,8 @@ export function engineRoom(engine: EngineName, brandId: string, now = Date.now()
     const room = Math.min(PAID_SLICE, quota + paid);
     if (room > 0) return { room, waiting: null };
     const free = kinds.includes("serpapi") ? "today's SerpApi share" : "today's free allowance";
+    const empty = kinds.includes("dataforseo") ? paidRouteEmpty("dataforseo", new Date(now)) : null;
+    if (empty) return { room: 0, waiting: `${label}: ${free} is used and the DataForSEO balance is empty (top it up at app.dataforseo.com); continues tomorrow or after a top-up` };
     return { room: 0, waiting: `${label}: ${free}${hasPaid ? " and today's paid limit are" : " is"} used; continues tomorrow` };
   };
   const resting = browserCoolingDown(engine, now);

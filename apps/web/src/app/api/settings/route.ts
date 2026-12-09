@@ -147,6 +147,8 @@ export const POST = route("settings POST", async (request: Request) => {
       keys[provider] = trimmed;
     }
     writes.push(["byok_api_keys", keys]);
+    // A new DataForSEO login is tried at once, not after the empty-balance pause (cost-ladder.ts)
+    if (keys.dataforseo !== current.byok.dataforseo) writes.push(["paid_route_empty", {}]);
   }
 
   if (engines) writes.push(["engine_settings", { ...current.engines, ...engines }]);

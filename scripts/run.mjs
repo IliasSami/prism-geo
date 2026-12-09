@@ -21,7 +21,14 @@ if (mode === "start" && !isBuilt()) {
 
 const host = process.env.PRISMGEO_HOST || "127.0.0.1";
 const wanted = Number(process.env.PRISMGEO_PORT) || 3333;
-const port = await freePort(wanted, host);
+// As the background service (launchd), a restart can start before the old process has let go of
+// the port: wait for it instead of moving to another port that bookmarks and connectors don't know
+const asService = /^com\.prismgeo\./.test(process.env.XPC_SERVICE_NAME || "");
+let port = await freePort(wanted, host);
+for (let waited = 0; asService && port !== wanted && waited < 30; waited++) {
+  await new Promise((r) => setTimeout(r, 1000));
+  port = await freePort(wanted, host);
+}
 if (port !== wanted) say(`Port ${wanted} is in use; starting on ${port} instead.`);
 process.env.PRISMGEO_PORT = String(port);
 process.env.PRISMGEO_HOST = host;

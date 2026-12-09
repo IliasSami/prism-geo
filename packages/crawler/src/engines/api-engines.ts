@@ -1,6 +1,6 @@
 import { EngineBlockedError, assertRealAnswer, cleanCitationUrl, type EngineAnswer } from "./browser-session";
 import { ApiBudgetError, spendSerpApi } from "./serpapi-quota";
-import { ESTIMATED_COST_USD, PaidBudgetError, ROUTE_TIER, admitPaidCall } from "./cost-ladder";
+import { ESTIMATED_COST_USD, PaidBudgetError, ROUTE_TIER, admitPaidCall, clearPaidRouteEmpty, markPaidRouteEmpty } from "./cost-ladder";
 import { NoAiOverviewError } from "./google-aio";
 import { ProviderAccountError, markdownToText, organicFrom, runDataForSeo, type DataForSeoOptions } from "./dataforseo";
 
@@ -381,12 +381,18 @@ async function runRoute(engine: ApiEngine, route: ApiRoute, query: string, provi
   try {
     if (route.kind === "dataforseo") {
       try {
-        return await runDataForSeo(engine, query, route.credential, providerOptions);
+        const answer = await runDataForSeo(engine, query, route.credential, providerOptions);
+        clearPaidRouteEmpty("dataforseo");
+        return answer;
       } catch (err) {
         // An empty balance or a reached cost limit is a spent allowance (top up, or the next route /
         // the browser answers); a refused login stops this route like a rejected key does
         if (err instanceof ProviderAccountError) {
-          if (/top up|balance|payment required|cost limit/i.test(err.message)) throw new PaidBudgetError(`DataForSEO balance is empty or its cost limit is reached: top it up at app.dataforseo.com (${err.message})`);
+          if (/top up|balance|payment required|cost limit/i.test(err.message)) {
+            const reason = "DataForSEO balance is empty or its cost limit is reached: top it up at app.dataforseo.com";
+            markPaidRouteEmpty("dataforseo", reason);
+            throw new PaidBudgetError(`${reason} (${err.message})`);
+          }
           throw new ApiKeyRejectedError(err.message);
         }
         throw err;

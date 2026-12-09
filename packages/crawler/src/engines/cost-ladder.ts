@@ -1,4 +1,4 @@
-import { getRawDb, getSettings } from "@prismgeo/db";
+import { getRawDb, getSettings, setSettings } from "@prismgeo/db";
 import { ApiBudgetError } from "./serpapi-quota";
 
 /**
@@ -42,6 +42,37 @@ export function paidDailyLimitUsd(): number {
 /** The daily paid cap is reached (or paid routes are off): the engine waits for tomorrow or the browser. */
 export class PaidBudgetError extends ApiBudgetError {}
 
+/**
+ * A paid route whose account refused for lack of money (DataForSEO 40200 "Payment Required") is
+ * remembered as empty for a few hours, so audits stop sending questions that are refused one by
+ * one and the autopilot stops starting audits that cannot be answered. After the pause one call
+ * checks again (a refused call costs nothing); an answer through the route clears it at once.
+ */
+const EMPTY_KEY = "paid_route_empty";
+export const EMPTY_RECHECK_MS = 6 * 3_600_000;
+type EmptyMark = { at: string; reason: string };
+
+export function paidRouteEmpty(kind: RouteKind, now = new Date()): (EmptyMark & { until: string }) | null {
+  const mark = getSettings<Partial<Record<RouteKind, EmptyMark>>>(EMPTY_KEY, {})[kind];
+  if (!mark) return null;
+  const until = new Date(Date.parse(mark.at) + EMPTY_RECHECK_MS);
+  return until > now ? { ...mark, until: until.toISOString() } : null;
+}
+
+export function markPaidRouteEmpty(kind: RouteKind, reason: string, now = new Date()): void {
+  const marks = getSettings<Partial<Record<RouteKind, EmptyMark>>>(EMPTY_KEY, {});
+  // Parallel workers refused within the same pause keep the first time, so the pause is not stretched
+  if (paidRouteEmpty(kind, now)) return;
+  setSettings(EMPTY_KEY, { ...marks, [kind]: { at: now.toISOString(), reason } });
+}
+
+export function clearPaidRouteEmpty(kind: RouteKind): void {
+  const marks = getSettings<Partial<Record<RouteKind, EmptyMark>>>(EMPTY_KEY, {});
+  if (!marks[kind]) return;
+  delete marks[kind];
+  setSettings(EMPTY_KEY, marks);
+}
+
 /** Calls admitted today but not yet stored as answers, so parallel workers cannot overspend. */
 let inFlight = { day: "", usd: 0 };
 const utcDay = (now: Date) => now.toISOString().slice(0, 10);
@@ -67,6 +98,8 @@ export function paidRoomTodayUsd(now = new Date()): number {
 export function admitPaidCall(kind: RouteKind, now = new Date()): () => void {
   const est = ESTIMATED_COST_USD[kind] ?? 0;
   if (ROUTE_TIER[kind] !== "paid") return () => {};
+  const empty = paidRouteEmpty(kind, now);
+  if (empty) throw new PaidBudgetError(`${empty.reason} (checked again after ${empty.until.slice(11, 16)} UTC)`);
   const limit = paidDailyLimitUsd();
   if (limit <= 0) throw new PaidBudgetError("Paid answers are switched off (Settings → Schedule → paid answers per day is $0)");
   if (paidRoomTodayUsd(now) < est) {
@@ -85,7 +118,7 @@ export function admitPaidCall(kind: RouteKind, now = new Date()): () => void {
 
 /** How many paid answers today's cap still allows at the cheapest paid price of a route list. */
 export function paidAnswersLeftToday(kinds: RouteKind[], now = new Date()): number {
-  const paid = kinds.filter((k) => ROUTE_TIER[k] === "paid").map((k) => ESTIMATED_COST_USD[k]);
+  const paid = kinds.filter((k) => ROUTE_TIER[k] === "paid" && !paidRouteEmpty(k, now)).map((k) => ESTIMATED_COST_USD[k]);
   if (!paid.length) return 0;
   return Math.floor(paidRoomTodayUsd(now) / Math.min(...paid));
 }

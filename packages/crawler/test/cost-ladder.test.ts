@@ -9,7 +9,7 @@ process.env.PRISMGEO_DB_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "
 
 const { getRawDb, setSettings } = await import("@prismgeo/db");
 const { apiRoutesFor, runApiEngine, hasPaidRoute, ApiKeyRejectedError } = await import("../src/engines/api-engines");
-const { admitPaidCall, paidRoomTodayUsd, paidAnswersLeftToday, browserAnswersUsable, PaidBudgetError, DEFAULT_PAID_DAILY_LIMIT_USD } = await import("../src/engines/cost-ladder");
+const { admitPaidCall, paidRoomTodayUsd, paidAnswersLeftToday, browserAnswersUsable, PaidBudgetError, DEFAULT_PAID_DAILY_LIMIT_USD, paidRouteEmpty, clearPaidRouteEmpty, EMPTY_RECHECK_MS } = await import("../src/engines/cost-ladder");
 const { ApiBudgetError, configureSerpApiAccountFetch } = await import("../src/engines/serpapi-quota");
 
 const sqlite = getRawDb();
@@ -87,10 +87,41 @@ test("an empty DataForSEO balance is a spent allowance (top up), a refused login
   try {
     globalThis.fetch = (async () => new Response(JSON.stringify({ status_code: 40200, status_message: "Payment Required.", tasks: [] }))) as typeof fetch;
     await assert.rejects(runApiEngine("chatgpt", "q", { dataforseo: "l:p" }), (e: Error) => e instanceof PaidBudgetError && /top it up/.test(e.message));
+    clearPaidRouteEmpty("dataforseo");
     globalThis.fetch = (async () => new Response(JSON.stringify({ status_code: 40100, status_message: "not authorized", tasks: [] }))) as typeof fetch;
     await assert.rejects(runApiEngine("chatgpt", "q", { dataforseo: "l:p" }), ApiKeyRejectedError);
+    assert.equal(paidRouteEmpty("dataforseo"), null, "a refused login is not an empty balance");
   } finally {
     globalThis.fetch = original;
+  }
+});
+
+test("an empty DataForSEO balance is remembered: no more refused calls until the pause ends or an answer comes back", async () => {
+  setSettings("crawler_settings", { paidDailyLimitUsd: 1 });
+  const original = globalThis.fetch;
+  let calls = 0;
+  try {
+    globalThis.fetch = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ status_code: 40200, status_message: "Payment Required.", tasks: [] }));
+    }) as typeof fetch;
+    await assert.rejects(runApiEngine("google_ai_mode", "q", { dataforseo: "l:p" }), PaidBudgetError);
+    assert.equal(calls, 1);
+    await assert.rejects(runApiEngine("google_ai_mode", "q", { dataforseo: "l:p" }), (e: Error) => e instanceof PaidBudgetError && /checked again after/.test(e.message));
+    assert.equal(calls, 1, "the second question is not sent");
+    assert.equal(paidAnswersLeftToday(["serpapi", "dataforseo"]), 0, "the autopilot sizes no paid answers");
+    assert.ok(paidRouteEmpty("dataforseo"));
+    assert.equal(paidRouteEmpty("dataforseo", new Date(Date.now() + EMPTY_RECHECK_MS + 1000)), null, "after the pause one call checks again");
+    // A top-up: the pause has ended and the next call answers, which clears the mark
+    clearPaidRouteEmpty("dataforseo");
+    globalThis.fetch = (async () => new Response(JSON.stringify(dfsAiMode))) as typeof fetch;
+    const a = await runApiEngine("google_ai_mode", "ai voice agents for shopify", { dataforseo: "l:p" });
+    assert.equal(a.provider, "dataforseo");
+    assert.equal(paidRouteEmpty("dataforseo"), null);
+  } finally {
+    globalThis.fetch = original;
+    clearPaidRouteEmpty("dataforseo");
+    setSettings("crawler_settings", {});
   }
 });
 
