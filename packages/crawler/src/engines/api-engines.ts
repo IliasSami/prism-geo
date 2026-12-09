@@ -462,7 +462,8 @@ export async function runApiEngine(engine: ApiEngine, query: string, keys: ApiKe
   const start = Date.now();
   let result: Omit<EngineAnswer, "executionMs"> | null = null;
   let route: ApiRoute = routes[0];
-  let budgetErr: Error | null = null;
+  /** Every spent route's reason, in the order tried: the first is usually the one to act on. */
+  const budgetErrs: Error[] = [];
   let keyErr: Error | null = null;
   let limitErr: Error | null = null;
   for (const [i, r] of routes.entries()) {
@@ -471,7 +472,7 @@ export async function runApiEngine(engine: ApiEngine, query: string, keys: ApiKe
       route = r;
       break;
     } catch (err) {
-      if (err instanceof ApiBudgetError) budgetErr = err;
+      if (err instanceof ApiBudgetError) budgetErrs.push(err);
       else if (err instanceof ApiKeyRejectedError) keyErr = err;
       // A key's rate limit or quota (429) is that key's allowance, not the question's outcome: the
       // next saved key (or the next route) answers; with none left the engine is reported as limited
@@ -479,7 +480,18 @@ export async function runApiEngine(engine: ApiEngine, query: string, keys: ApiKe
       else throw err;
     }
   }
-  if (!result) throw budgetErr ?? limitErr ?? keyErr ?? new ApiKeyRejectedError(`No usable API route for ${engine}`);
+  if (!result) {
+    // All routes spent: name each one's reason, not only the last (an empty DataForSEO balance
+    // must not hide that SerpApi's share for today is used too). The last error keeps its type, so
+    // callers still see a spent paid route as one.
+    const last = budgetErrs.at(-1);
+    if (last) {
+      const earlier = [...new Set(budgetErrs.slice(0, -1).map((e) => e.message))].filter((m) => m !== last.message);
+      if (earlier.length) last.message = [...earlier, last.message].join(" · ");
+      throw last;
+    }
+    throw limitErr ?? keyErr ?? new ApiKeyRejectedError(`No usable API route for ${engine}`);
+  }
   assertRealAnswer(result.responseText, `${engine}-${route.kind}`, query);
   // The country label follows the route that actually answered
   const country = routeLocation(engine, route) !== "unlocated" ? countryCodeFor(providerOptions.location) : null;

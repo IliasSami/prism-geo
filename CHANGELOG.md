@@ -17,6 +17,7 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 - Google AI Overviews and AI Mode use SerpApi before DataForSEO, so the paid balance goes to ChatGPT and Gemini.
 - An empty DataForSEO balance is a spent allowance ("top it up"), not a rejected key; in Hybrid mode the browser takes the engine back and the question is asked there.
 - Questions held back because today's allowances are used are shown as **waiting**, not as failed audits; engines left out of recent audits say when they last answered instead of "not run yet".
+- When every key route is spent, the reason names each of them (for example SerpApi's share for today and an empty DataForSEO balance), not only the last one tried.
 - A browser block followed by spent key routes is recorded as a block (counted, shown in engine health, followed up later the same day).
 - The daily schedule follows up engines held back by their limits instead of losing the day.
 - Gemini's "I seem to be encountering an error" reply is rejected instead of stored as an answer; Google's "[Highlight start]" markers are removed from stored answers.
