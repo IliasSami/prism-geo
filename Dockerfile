@@ -3,7 +3,7 @@
 # The Playwright image ships Node.js, Chromium and its system libraries.
 # Keep this tag equal to the playwright version in pnpm-lock.yaml so the bundled browsers match
 # (CI fails when they drift).
-ARG PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.64.0-noble
+ARG PLAYWRIGHT_IMAGE=mcr.microsoft.com/playwright:v1.65.1-noble
 
 # ---- build: install every dependency and build the web app ----
 FROM ${PLAYWRIGHT_IMAGE} AS build
