@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Badge, Card, CardHeader, cn } from "../ui";
 import { engineLabel } from "../ui";
+import { formatLocal } from "../LocalTime";
 
 interface EngineState {
   engine: string;
@@ -13,7 +14,7 @@ interface EngineState {
 interface Status {
   enabled: boolean;
   state: { status: "off" | "working" | "waiting" | "complete"; checkedAt: string | null; detail: string; engines: EngineState[] };
-  serpapi: { left: number | null; perMonth: number | null; reserve: number; allowanceToday: number; usedToday: number } | null;
+  serpapi: { left: number | null; perMonth: number | null; reserve: number; allowanceToday: number; usedToday: number; keys: number; connected?: number } | null;
 }
 
 const TONE = { off: "neutral", working: "accent", waiting: "warning", complete: "success" } as const;
@@ -94,6 +95,7 @@ export function AutopilotCard() {
             <div className="flex flex-wrap items-center gap-2 text-sm text-zinc-700">
               <Badge tone={TONE[state.status]}>{LABEL[state.status]}</Badge>
               <span>{state.detail || "Starts within a few minutes."}</span>
+              {state.checkedAt && <span className="text-xs text-zinc-500">· checked {formatLocal(state.checkedAt)}</span>}
             </div>
             {open.length > 0 && (
               <ul className="divide-y divide-zinc-100 rounded-lg border border-zinc-200 text-sm">
@@ -109,10 +111,11 @@ export function AutopilotCard() {
             )}
           </>
         )}
+        {status && !status.enabled && !error && <p className="text-sm text-zinc-500">Off: turn it on to fill unanswered questions automatically, a little every hour.</p>}
         {status?.serpapi && status.serpapi.left !== null && (
           <p className="text-xs text-zinc-500">
-            SerpApi: {status.serpapi.left} searches left this month ({status.serpapi.reserve} kept in reserve); today&rsquo;s share {status.serpapi.usedToday} of{" "}
-            {status.serpapi.allowanceToday} used. It is used only where no free route exists (Google AI Mode) or when Google&rsquo;s browser route is blocked.
+            SerpApi{status.serpapi.keys > 1 ? ` (${status.serpapi.connected ?? status.serpapi.keys} of ${status.serpapi.keys} keys working)` : ""}: {status.serpapi.left} searches left before renewal ({status.serpapi.reserve} kept in reserve); today&rsquo;s share {status.serpapi.usedToday} of{" "}
+            {status.serpapi.allowanceToday} used. It is used where no free route exists (Google AI Mode), while Google&rsquo;s browser route rests after a block, and once the browser&rsquo;s safe daily limit is used.
           </p>
         )}
       </div>

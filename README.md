@@ -90,7 +90,17 @@ PrismGEO uses the most reliable route you have configured, per engine:
 
 Every engine can also be **captured by hand** with the free browser extension (below).
 
-Modes (Settings → Engines & access): **Browser only**, **Keys and provider only** (the key or provider where one exists), **Hybrid** (browser first, key or provider when the browser is blocked). Every stored answer records how it was captured: `browser`, `browser_signed_in`, `api` (a model API), `provider` (the consumer interface, captured by DataForSEO) or `manual` (captured by hand). Dashboards warn when an engine's answers mix methods, because a model API answers differently from the app buyers use.
+Modes (Settings → Engines & access): **Browser only**, **Keys and provider only** (the key or provider where one exists), **Hybrid** (free first, see the cost ladder below). Every stored answer records how it was captured: `browser`, `browser_signed_in`, `api` (a model API), `provider` (the consumer interface, captured by DataForSEO) or `manual` (captured by hand). Dashboards warn when an engine's answers mix methods, because a model API answers differently from the app buyers use.
+
+### Cost ladder: free first, paid last
+
+In **Hybrid** mode every question goes to the cheapest route that can answer it now:
+
+1. **Free: the browser on this computer** (logged out or with your signed-in sessions), within the safe hourly and daily budgets below. The hourly cap is waited out inside the audit; it never triggers a paid call. The browser is skipped while it rests after a block, and for an engine whose recent browser answers were mostly tailored to this computer's country (those answers are left out of reports, so they are not a free route in practice).
+2. **Free allowances of keys:** SerpApi's free plan (spread over the days, see *Use the SerpApi plan by day*) and a Google AI Studio (Gemini API) key's free tier.
+3. **Paid, cheapest first:** DataForSEO (it reports the real cost of each answer), then OpenAI, a Perplexity key or Apify, at most **Settings → Schedule → Paid answers, at most per day** (default $0.50; 0 = never pay). Routes that report no price are counted at a deliberately high estimate and marked `costEstimated`.
+
+A route that is spent (today's share, the paid limit) or refused (an empty balance, a revoked key) is skipped for the next one; when the key routes are spent the browser takes the engine back if it still has budget, otherwise the rest waits for the next day. Google AI Mode has no browser route, so it starts at step 2. Each stored answer records what it cost (`costUsd`) next to how it was captured.
 
 ### Search location: ask from your buyers' country
 
@@ -98,8 +108,8 @@ Answers, sources and recommended companies differ by country, so every question 
 
 - **Paid routes are asked from the search location:** DataForSEO (country or city), SerpApi (`gl`, `hl`, `location`), Apify (country), OpenAI web search and Perplexity Sonar (user location). Gemini's API has no location setting.
 - **A browser on this computer is answered for the country this computer connects from** (or the proxy's). Before every audit PrismGEO checks that country, and every stored answer records where it was asked from (`searchedFrom`).
-- By default audits run as before. When this computer is outside the search location and DataForSEO, SerpApi or Apify is saved, that route is used first for its engines, because it captures the same page from the right country.
-- **Only search from here** (off by default): a route that would ask from another country is never used. When this computer is outside the search location, browser engines are skipped with the reason, and engines run through the routes above or through a proxy in that country that you control.
+- By default the free browser goes first even when this computer is outside the search location; each answer records where it was asked from. A paid route that captures the same page from the right country goes first only for an engine whose browser answers from here are mostly tailored to this computer's country.
+- **Only search from here** (off by default): a route that would ask from another country is never used (this includes Gemini's API, which cannot choose one). When this computer is outside the search location, browser engines are skipped with the reason, and engines run through the routes above or through a proxy in that country that you control.
 
 - **A city, state or postal code** (optional) narrows the search inside the country. Places come from Google's own geotargets list (downloaded once into `data/geo/`, never committed), so the name is exactly what Google, DataForSEO and SerpApi accept. Google routes and OpenAI use the place; the other engines are asked from the country.
 - **Google's location signal (uule).** Google AI Overviews searched in the browser carry the place as Google's `uule` parameter with `gl` and `hl`, the way SERP location checkers work. uule changes where Google treats the search as coming from, not the connection, so these answers are labelled with both. Each Google answer also keeps the exact search address and the top 10 organic results on the same page.
@@ -134,7 +144,7 @@ PrismGEO never exhausts a free engine. Every browser question is counted per eng
 | Gemini logged out / signed in | 1–3 min / 1.5–4 min | 12 / 10 | 50 / 40 | 1 h … 24 h |
 | Copilot (signed in) | 1.5–4 min | 10 | 40 | 1 h … 24 h |
 
-- Over the **hourly** limit an engine waits inside the audit; at the **daily** limit its remaining questions are recorded as "paused to protect your free access" and asked by the next audit (in Hybrid mode a saved key takes over instead).
+- Over the **hourly** limit an engine waits inside the audit; at the **daily** limit its remaining questions are recorded as "paused to protect your free access" and asked by the next audit (in Hybrid mode the key routes take over instead, cheapest first, within the daily paid limit).
 - After a block the engine's browser route rests for the times above across audits, so no audit searches into an active block; a successful answer ends the streak.
 - **Settings → Schedule → Pacing → Fast** restores short pauses with no caps, for your own proxy or paid accounts only.
 - Steady, larger volumes: a free **Gemini API key**, a **SerpApi** key (250 free searches a month, also covers Google AI Mode) or the **DataForSEO** provider, with **Hybrid** mode.

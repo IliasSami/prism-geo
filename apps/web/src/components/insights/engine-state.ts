@@ -1,7 +1,7 @@
 import { getRawDb } from "@prismgeo/db";
 import { getEngineHealth, type EngineHealth } from "@/lib/engine-health";
-import { STATE_COPY, auditOutcome, kindPhrase, isRealOutcome, reasonCopy, type AuditOutcome, type EngineState, type Issue, type ReasonCopy } from "@/components/engine-copy";
-import { engineLabel, type Tone } from "@/components/ui";
+import { STATE_COPY, auditOutcome, kindPhrase, isRealOutcome, isWaiting, reasonCopy, type AuditOutcome, type EngineState, type Issue, type ReasonCopy } from "@/components/engine-copy";
+import { engineLabel, formatWhen, type Tone } from "@/components/ui";
 
 /**
  * Display state of each engine and of the latest audit, read once per request and shared by the
@@ -77,6 +77,10 @@ const recentBatches = (brandId: string): Batch[] =>
     )
     .all(brandId) as unknown as Batch[];
 
+/** When the engine last stored an answer for this client, or null. */
+const lastAnswerOf = (brandId: string, engine: string): string | null =>
+  ((getRawDb().prepare("SELECT MAX(created_at) AS at FROM prompt_runs WHERE brand_id = ? AND engine = ?").get(brandId, engine) as { at: string | null } | undefined)?.at ?? null);
+
 const runsIn = (batchId: string): Map<string, number> =>
   new Map(
     (getRawDb().prepare("SELECT engine, COUNT(*) AS n FROM prompt_runs WHERE batch_id = ? GROUP BY engine").all(batchId) as Array<{ engine: string; n: number }>).map(
@@ -117,6 +121,7 @@ export function getEngineViews(brandId: string | undefined, context: "engines-pa
       lastRunAt = b.created_at;
       break;
     }
+    const lastAnswerAt = brandId ? lastAnswerOf(brandId, h.engine) : null;
     const failures = Object.entries(kinds).filter(([k]) => !isRealOutcome(k));
     const failedCount = failures.reduce((s, [, n]) => s + n, 0);
     const topKind = failures.sort((a, b) => b[1] - a[1])[0]?.[0] ?? null;
@@ -125,15 +130,21 @@ export function getEngineViews(brandId: string | undefined, context: "engines-pa
       h.status === "working" ? "working" : h.status === "degraded" ? "partly_blocked" : h.status === "blocked" ? "blocked" : h.status === "not_set_up" ? "not_set_up" : "not_run";
     // Failures before the engine was reached say nothing about the engine itself
     if (captured === 0 && failedCount > 0 && (topKind === "setup" || topKind === "network")) state = topKind === "setup" ? "not_set_up" : "not_run";
+    // Held back only (allowances used, resting after a block): waiting, not failing
+    const waitingOnly = failedCount > 0 && failures.every(([k]) => isWaiting(k));
+    if (waitingOnly && (state === "not_run" || (captured === 0 && state !== "not_set_up"))) state = "waiting";
 
     let reason: string | null = null;
     let fix: ReasonCopy | null = null;
     if (state !== "working" && topKind) {
       fix = reasonCopy(topKind, [h.engine], context);
+      const verb = waitingOnly ? "held back" : "failed";
       reason =
         captured === 0
-          ? `Last audit: ${failedCount} of ${failedCount} runs failed (${kindPhrase(topKind)}).`
-          : `Last audit: ${captured} of ${captured + failedCount} answered; ${failedCount} failed (${kindPhrase(topKind)}).`;
+          ? waitingOnly
+            ? `Last audit: ${failedCount} ${failedCount === 1 ? "question" : "questions"} held back (${kindPhrase(topKind)}); asked on the next days.`
+            : `Last audit: ${failedCount} of ${failedCount} runs failed (${kindPhrase(topKind)}).`
+          : `Last audit: ${captured} of ${captured + failedCount} answered; ${failedCount} ${verb} (${kindPhrase(topKind)}).`;
     } else if (state === "not_set_up" && h.engine === "copilot") {
       fix = reasonCopy("unavailable", [h.engine], context);
       reason = "Copilot has no logged-out chat; it needs a signed-in Microsoft account.";
@@ -141,14 +152,17 @@ export function getEngineViews(brandId: string | undefined, context: "engines-pa
       fix = { title: "Google AI Mode needs a key", next: "Add a SerpApi key (free plan: 250 searches a month), an Apify token or the DataForSEO data provider to read AI Mode answers.", href: "/settings?tab=engines", cta: "Add a key" };
       reason = "Google AI Mode is read through SerpApi, Apify or DataForSEO; Google blocks automated browsers from AI Mode.";
     } else if (state === "not_run") {
-      reason = "No audit has asked this engine yet.";
+      reason = lastAnswerAt
+        ? `Not in the last ${batches.length} audits (they only asked engines with unanswered questions); last answer ${formatWhen(lastAnswerAt)}.`
+        : "No audit has asked this engine yet.";
     }
     const copy = STATE_COPY[state];
     return {
       engine: h.engine,
       enabled: h.enabled,
       state,
-      label: copy.label,
+      // An engine with stored answers that the recent audits left out is not "not run yet"
+      label: state === "not_run" && lastAnswerAt ? "Not asked recently" : copy.label,
       tone: copy.tone,
       reason,
       fix,
@@ -165,13 +179,16 @@ export function getEngineViews(brandId: string | undefined, context: "engines-pa
 export function engineSummary(views: EngineView[]): { text: string; tone: Tone; title: string; href: string } {
   // Engines that cannot run until set up (Copilot without a session, AI Mode without a key) are not "failing"
   const on = views.filter((v) => v.enabled && !((v.engine === "copilot" || v.engine === "google_ai_mode") && v.state === "not_set_up"));
-  const order: EngineState[] = ["working", "partly_blocked", "blocked", "not_set_up", "not_run"];
+  const order: EngineState[] = ["working", "partly_blocked", "blocked", "waiting", "not_set_up", "not_run"];
   const counts = order.map((s) => [s, on.filter((v) => v.state === s).length] as const).filter(([, n]) => n > 0);
   // Nothing switched on is fixed in Settings → Engines & access, not on the Engines page
   if (views.every((v) => !v.enabled)) return { text: "No engines switched on", tone: "neutral", title: "Switch engines on in Settings → Engines & access", href: "/settings?tab=engines" };
   if (on.length === 0) return { text: "No engine set up", tone: "danger", title: "The engines switched on need a session or a key. See Engines.", href: "/engines" };
-  if (counts.length === 1 && counts[0][0] === "not_run") return { text: "Engines not run yet", tone: "neutral", title: "Run an audit to check each engine", href: "/engines" };
-  const text = counts.map(([s, n]) => `${n} ${STATE_COPY[s].label.toLowerCase()}`).join(" · ");
+  if (counts.length === 1 && counts[0][0] === "not_run" && on.every((v) => v.label === STATE_COPY.not_run.label)) return { text: "Engines not run yet", tone: "neutral", title: "Run an audit to check each engine", href: "/engines" };
+  // Labels, not states: "not run yet" and "not asked recently" are both not_run
+  const labels = new Map<string, number>();
+  for (const s of order) for (const v of on.filter((x) => x.state === s)) labels.set(v.label, (labels.get(v.label) ?? 0) + 1);
+  const text = [...labels].map(([label, n]) => `${n} ${label.toLowerCase()}`).join(" · ");
   const tone: Tone = on.some((v) => v.state === "blocked" || v.state === "not_set_up") ? "danger" : on.some((v) => v.state === "partly_blocked") ? "warning" : on.some((v) => v.state === "working") ? "success" : "neutral";
   const title = on.map((v) => `${engineLabel(v.engine)}: ${v.label}${v.reason ? `. ${v.reason}` : ""}`).join("\n");
   return { text, tone, title, href: "/engines" };

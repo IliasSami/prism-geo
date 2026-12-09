@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Gauge, Loader2, MapPin } from "lucide-react";
 import { Button, Notice } from "../ui";
+import { NOT_RUNNING } from "../request";
 
 interface Calibration {
   status: "waiting" | "running" | "done" | "failed";
@@ -43,7 +44,7 @@ function CalibrationPanel({ location }: { location: string }) {
   const start = async () => {
     setError(null);
     const r = await fetch("/api/engines/location/calibrate", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => null);
-    if (!r) setError("Could not reach PrismGEO. Try again.");
+    if (!r) setError(NOT_RUNNING);
     else if (!r.ok) setError((await r.json().catch(() => ({}))).error || "Could not start");
     load();
   };
@@ -159,7 +160,7 @@ export function SearchLocationStatus({ location, strict }: { location: string; s
       This computer connects from {here}, not {status.location}, and a browser here is answered for {here}.{" "}
       {strict
         ? `Browser engines are skipped; engines run only through routes asked from ${status.location}: the DataForSEO data provider, SerpApi, Apify, OpenAI or Perplexity keys, or a proxy there that you control (Schedule & network).`
-        : `Audits run as before and every answer is labelled with the country it was asked from. When DataForSEO, SerpApi or Apify is saved, it is used first for its engines, because it captures the same page from ${status.location}. Turn on “Only search from here” to skip everything else.`}
+        : `Audits run as before and every answer is labelled with the country it was asked from. Saved routes asked from ${status.location} (DataForSEO, SerpApi, Apify) take over when this computer's browser answers turn out tailored to ${here}. Turn on “Only search from here” to skip everything else.`}
     </Notice>
       {calibration}
     </div>

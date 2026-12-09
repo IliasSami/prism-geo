@@ -43,6 +43,8 @@ export interface EngineAnswer {
   provider?: string;
   /** What the provider charged for this answer, in USD. */
   costUsd?: number;
+  /** The cost is an estimate (the route reports no price), used for the daily paid cap. */
+  costEstimated?: boolean;
   /** Model the engine or provider reported, when known. */
   model?: string;
   /** Which Google AI answer filled the results page: an AI Overview, or an AI Mode reply Google showed in its place. */
@@ -204,6 +206,8 @@ const ERROR_REPLIES = [
   /^(i'?m )?unable to (load|generate) (a )?(response|conversation)/i,
   // Gemini, seen live: "I encountered an error doing what you asked. Could you try again?"
   /^i (encountered|ran into|hit) an? (unexpected )?(error|issue|problem)( (doing|while|processing|trying|with your)\b|[.,!])/i,
+  // Gemini, seen live on 12-08: "I seem to be encountering an error. Can I try something else for you?"
+  /^i(?: seem to be|'m| am)? (?:encounter(?:ing)|running into|hitting) an? (?:unexpected )?(?:error|issue|problem)\b/i,
 ];
 
 /**

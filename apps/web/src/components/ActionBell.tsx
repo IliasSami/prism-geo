@@ -4,6 +4,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import { Bell } from "lucide-react";
 import { Badge, Button, cn, plural } from "./ui";
 import { LocalTime } from "./LocalTime";
+import { NOT_RUNNING } from "./request";
 
 /** One step only a person can take, as GET /api/actions returns it. */
 interface Action {
@@ -156,7 +157,7 @@ export function ActionBell({ compact = false }: { compact?: boolean }) {
       if (!res.ok) setError(((await res.json().catch(() => null)) as { error?: string } | null)?.error || "That did not work. Try again.");
       await loadActions();
     } catch {
-      setError("Could not reach PrismGEO. Check that it is still running, then try again.");
+      setError(NOT_RUNNING);
     } finally {
       setBusy(null);
     }

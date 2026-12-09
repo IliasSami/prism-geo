@@ -92,12 +92,18 @@ export function planRoutes(args: {
   browserLocated?: boolean;
   /** The saved key or provider: see apiRouteLocation; null = none saved. */
   apiRoute: "interface" | "model" | "unlocated" | null;
+  /**
+   * This computer's browser gives usable answers for the engine (cost-ladder.ts browserAnswersUsable).
+   * False when most recent answers were tailored to this computer's country and had to be left out.
+   */
+  browserUsable?: boolean;
 }): LocationPlan {
-  const { engineLabel, strict, target, targetLabel, connection, hasBrowser, apiRoute, browserLocated = false } = args;
+  const { engineLabel, strict, target, targetLabel, connection, hasBrowser, apiRoute, browserLocated = false, browserUsable = true } = args;
   const inMarket = target !== null && (connection === target || (hasBrowser && browserLocated));
   if (!strict || !target) {
-    // Every route may run, as before; the interface captured from the right country goes first
-    const preferApi = Boolean(target) && !inMarket && apiRoute === "interface";
+    // Every route may run. The free browser goes first (cost ladder); the interface captured from the
+    // right country goes first only when this computer's browser answers are not usable for the market
+    const preferApi = Boolean(target) && !inMarket && apiRoute === "interface" && !browserUsable;
     return preferApi ? { browser: hasBrowser, api: true, preferApi } : { browser: hasBrowser, api: apiRoute !== null };
   }
   const browser = hasBrowser && inMarket;

@@ -5,12 +5,13 @@
  */
 import type { Tone } from "./ui";
 
-export type EngineState = "working" | "partly_blocked" | "blocked" | "not_run" | "not_set_up";
+export type EngineState = "working" | "partly_blocked" | "blocked" | "waiting" | "not_run" | "not_set_up";
 
 export const STATE_COPY: Record<EngineState, { label: string; tone: Tone }> = {
   working: { label: "Working", tone: "success" },
   partly_blocked: { label: "Partly blocked", tone: "warning" },
   blocked: { label: "Blocked", tone: "danger" },
+  waiting: { label: "Waiting for allowance", tone: "info" },
   not_run: { label: "Not run yet", tone: "neutral" },
   not_set_up: { label: "Not set up", tone: "warning" },
 };
@@ -46,7 +47,7 @@ export const KIND_PHRASE: Record<string, string> = {
   not_accepted: "the engine's page did not accept the question from the automated browser",
   budget_reached: "not run yet: the engine's safe hourly or daily limit for free use was reached",
   stopped: "not run: you stopped the audit",
-  api_budget_reached: "not run yet: today's share of the paid plan (e.g. SerpApi's monthly searches) is used",
+  api_budget_reached: "not run yet: free key allowance, daily paid limit or DataForSEO balance used up",
   skipped_after_not_accepted: "skipped after the engine's page kept ignoring questions",
   error: "unexpected error",
 };
@@ -58,6 +59,12 @@ export const kindPhrase = (kind: string) => KIND_PHRASE[kind] || "unexpected err
  * was deleted or paused while the audit ran (the audit skipped it, as asked).
  */
 export const isRealOutcome = (kind: string) => kind === "no_ai_overview" || kind === "prompt_removed" || kind === "prompt_paused";
+
+/**
+ * Kinds where nothing went wrong yet: the question was held back because today's safe limit, key
+ * allowance or paid limit was used, or the engine rests after an earlier block. They are asked later.
+ */
+export const isWaiting = (kind: string) => kind === "api_budget_reached" || kind === "budget_reached" || kind === "cooling_down";
 
 /** The setup command that installs the browser the crawler drives. */
 export const BROWSER_INSTALL_COMMAND = "pnpm browsers";
@@ -132,7 +139,17 @@ export function reasonCopy(kind: string, engines: string[] = [], context: "engin
     case "skipped_after_not_accepted":
       return {
         title: `${list} did not accept the questions`,
-        next: "The page loaded and the account is signed in, but the engine ignored the question sent by the automated browser (its page is changing or failing to load). PrismGEO asks ChatGPT logged out instead when this happens. For the others, capture answers by hand with the PrismGEO Capture extension, add a key or the data provider, and run the audit again later.",
+        // Only ChatGPT has a logged-out fallback; Copilot (copilot.com) keeps automated questions unsent
+        next: [
+          "The page loaded, but the engine ignored the question sent by the automated browser (its page is changing or failing to load).",
+          engines.includes("chatgpt") ? "For ChatGPT, PrismGEO asks logged out instead and retries the signed-in session the next day." : "",
+          engines.includes("copilot")
+            ? "Copilot's page has refused automated questions since November 2026; switch Copilot off in Settings → Engines & access so audits stop trying, and capture its answers by hand with the PrismGEO Capture extension if you need them."
+            : "",
+          engines.some((e) => e !== "chatgpt" && e !== "copilot") ? "For the others, capture answers by hand with the PrismGEO Capture extension, add a key or the data provider, and run the audit again later." : "",
+        ]
+          .filter(Boolean)
+          .join(" "),
         href: "/settings?tab=engines",
         cta: "Capture by hand",
       };
@@ -145,10 +162,10 @@ export function reasonCopy(kind: string, engines: string[] = [], context: "engin
       };
     case "api_budget_reached":
       return {
-        title: `${list} waiting for tomorrow's share of your plan`,
-        next: "Your paid plan has a monthly allowance (SerpApi's free plan: 250 searches). PrismGEO spreads it evenly over the month and keeps a small reserve, so it never runs out mid-month; the remaining questions are asked on the next days (the autopilot does it by itself).",
+        title: `${list} waiting: today's free share or paid limit is used, or the DataForSEO balance is empty`,
+        next: "Free first: free key allowances (SerpApi's free plan: 250 searches per key a month, each key spread up to its own renewal date, or used up by the day set in Settings → Schedule) and then paid routes up to your daily paid limit (Settings → Schedule). When those are used, the browser carries on if it has room, and the rest is asked on the next days. Add more keys in Settings → Engines & access to pool their allowances. If the details mention the DataForSEO balance, top it up at app.dataforseo.com.",
         href: "/settings?tab=schedule",
-        cta: "See the autopilot",
+        cta: "Check the daily paid limit",
       };
     case "waiting_for_person":
       return {
@@ -243,6 +260,17 @@ export function auditOutcome(captured: number, failed: number, issues: Issue[], 
   const top = topFailure(issues);
   const reason = top ? reasonCopy(top.kind, top.engines, context) : null;
   const total = captured + failed;
+  // Everything not answered was only held back (allowances used, resting): a wait, not a failure
+  const failing = issues.filter((i) => !isRealOutcome(i.kind));
+  const waitingOnly = failed > 0 && failing.length > 0 && failing.every((i) => isWaiting(i.kind));
+  if (waitingOnly) {
+    return {
+      tone: captured === 0 ? "warning" : "info",
+      title: captured === 0 ? "Questions held back for later" : "Audit finished; some questions held back",
+      detail: `${captured ? `${captured} of ${total} answers captured. ` : ""}${failed} ${failed === 1 ? "question was" : "questions were"} not asked yet because today's allowances are used; ${failed === 1 ? "it is" : "they are"} asked on the next days. Nothing was guessed or filled in.`,
+      reason,
+    };
+  }
   if (captured === 0) {
     return {
       tone: "danger",

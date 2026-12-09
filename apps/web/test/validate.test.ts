@@ -101,3 +101,18 @@ test("CSV cells neutralise formulas, also after spaces and in full-width form", 
   assert.equal(sanitizeCsvCell("plain"), `"plain"`);
   assert.equal(sanitizeCsvCell(null), `""`);
 });
+
+test("saved key lists: masked entries keep their key, new ones are added, missing ones are removed", async () => {
+  const { resolveKeyList, maskKeyList } = await import("../src/app/api/_lib/secrets");
+  const saved = "aaaaaaaaaaaa1111\nbbbbbbbbbbbb2222\ncccccccccccc3333";
+  assert.equal(maskKeyList(saved), "••••1111\n••••2222\n••••3333");
+  // Unchanged list: nothing new, same keys in the same order
+  assert.deepEqual(resolveKeyList("••••1111\n••••2222\n••••3333", saved), { keys: saved.split("\n"), added: [] });
+  // One removed, one added
+  assert.deepEqual(resolveKeyList("••••1111\n••••3333\nnew-key-dddddddd4444", saved), { keys: ["aaaaaaaaaaaa1111", "cccccccccccc3333", "new-key-dddddddd4444"], added: ["new-key-dddddddd4444"] });
+  // An older single masked value still means "keep"; an empty value clears
+  assert.deepEqual(resolveKeyList("••••1111", "aaaaaaaaaaaa1111").keys, ["aaaaaaaaaaaa1111"]);
+  assert.deepEqual(resolveKeyList("", saved).keys, []);
+  // A mask that matches nothing saved is dropped, never stored as a key
+  assert.deepEqual(resolveKeyList("••••9999", saved).keys, []);
+});

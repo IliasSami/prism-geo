@@ -1,13 +1,14 @@
 import { ENGINE_IDS, ENGINES } from "@prismgeo/core";
 import { getRawDb, getSettings, setSettings, nowIso } from "@prismgeo/db";
-import { CrawlerOrchestrator, BatchRunningError, type EngineName } from "./crawler-orchestrator";
+import { CrawlerOrchestrator, BatchRunningError, closeStaleBatches, type EngineName } from "./crawler-orchestrator";
 import { rollingAuditRunning, unansweredPromptIdsByEngine } from "./scheduler";
 import { getCalibration } from "./calibrate";
 import { openActionFor } from "./action-requests";
 import { browserCoolingDown } from "../engines/block-memory";
 import { budgetExhausted, budgetLeftToday } from "../engines/budgets";
 import { isProfileConnected } from "../engines/profiles";
-import { apiRouteFor, type ApiKeys } from "../engines/api-engines";
+import { apiRouteFor, apiRoutesFor, type ApiKeys } from "../engines/api-engines";
+import { paidAnswersLeftToday, paidRouteEmpty } from "../engines/cost-ladder";
 import { refreshSerpApiQuota, serpApiBudgetState } from "../engines/serpapi-quota";
 import { chatGptSignedInUsable } from "../engines/chatgpt";
 import { notifyDesktop } from "../engines/notify";
@@ -64,6 +65,11 @@ const SETUP_BLOCKER = /needs a signed-in Microsoft account|needs a SerpApi key/;
 export const getAutopilotState = (): AutopilotState =>
   getSettings<AutopilotState>(STATE, { status: "off", checkedAt: null, brandId: null, lastBatchId: null, engines: [], detail: "" });
 
+/** True when the engine stored an answer after `at` (ms): a later success lifts a "not accepted" pause. */
+function answeredSince(engine: string, at: number): boolean {
+  return Boolean(getRawDb().prepare("SELECT 1 FROM prompt_runs WHERE engine = ? AND created_at > ? LIMIT 1").get(engine, new Date(at).toISOString()));
+}
+
 /** The time of the engine's latest "page did not accept the question" failure, or null. */
 function lastNotAccepted(engine: string): number | null {
   const rows = getRawDb()
@@ -87,30 +93,43 @@ export function engineRoom(engine: EngineName, brandId: string, now = Date.now()
   const browserOnly = !route;
   const label = ENGINES[engine].label;
   if (engine === "copilot" && !isProfileConnected("copilot")) return { room: 0, waiting: `${label} needs a signed-in Microsoft account` };
-  if (engine === "google_ai_mode" && !route) return { room: 0, waiting: `${label} needs a SerpApi key or the data provider` };
-  if (openActionFor(engine, brandId)) return { room: 0, waiting: `${label} waits for you (see the bell)` };
+  if (engine === "google_ai_mode" && !route) return { room: 0, waiting: `${label} needs a SerpApi key, an Apify token or the DataForSEO data provider` };
+  // Only a human check holds the engine (as in the audit itself): an expired sign-in notice does not,
+  // since the engine still answers logged out
+  if (openActionFor(engine, brandId)?.kind === "human_check") return { room: 0, waiting: `${label} waits for you (see the bell)` };
   const pause = pausedUntil(engine);
-  if (pause && Date.parse(pause) > now) return { room: 0, waiting: `${label} got no answer in the last step; tried again after ${pause.slice(11, 16)} UTC` };
+  if (pause && Date.parse(pause) > now) return { room: 0, waiting: `${label} got no answer in the last step; will try again after ${pause.slice(11, 16)} UTC` };
   const refused = lastNotAccepted(engine);
-  if (refused && now - refused < NOT_ACCEPTED_PAUSE_MS) return { room: 0, waiting: `${label}'s page did not accept questions recently; tried again after ${new Date(refused + NOT_ACCEPTED_PAUSE_MS).toISOString().slice(11, 16)} UTC` };
+  if (refused && now - refused < NOT_ACCEPTED_PAUSE_MS && !answeredSince(engine, refused)) return { room: 0, waiting: `${label}'s page did not accept questions recently; will try again after ${new Date(refused + NOT_ACCEPTED_PAUSE_MS).toISOString().slice(11, 16)} UTC` };
 
-  // Engines answered through a paid route (always for AI Mode and in "keys only" mode; in hybrid
-  // mode while the browser route rests after a block): the SerpApi plan's daily share, or a slice
-  // for pay-as-you-go. Sizing these by the browser budget started empty audits every few minutes.
-  const resting = browserCoolingDown(engine, now);
-  if (route && (engine === "google_ai_mode" || settings.mode === "byok" || resting)) {
-    if (route.kind === "serpapi") {
+  // Cost ladder (cost-ladder.ts): the free browser first, within its safe daily budget; then the key
+  // routes, cheapest first: SerpApi's free daily share, then paid answers within today's paid cap.
+  // Key routes size the slice for AI Mode (no browser route), in "keys only" mode, while the browser
+  // rests after a block, and once the browser's free daily budget is used. Sizing these by the
+  // browser budget started empty audits every few minutes.
+  const keyRoom = (): { room: number; waiting: string | null } => {
+    const kinds = apiRoutesFor(engine, keys).map((r) => r.kind);
+    let quota = 0;
+    if (kinds.includes("serpapi")) {
       const b = serpApiBudgetState(new Date(now));
-      // AI Overviews may take two searches each
-      const room = Math.max(0, b.allowanceToday - b.usedToday);
-      return room > 0 ? { room, waiting: null } : { room: 0, waiting: `${label}: today's SerpApi share is used; continues tomorrow` };
+      quota = Math.max(0, b.allowanceToday - b.usedToday);
     }
-    return { room: PAID_SLICE, waiting: null };
-  }
+    if (kinds.includes("gemini")) quota = Math.max(quota, PAID_SLICE); // the free tier has its own per-minute limits
+    const hasPaid = kinds.some((k) => k !== "serpapi" && k !== "gemini");
+    const paid = Math.min(PAID_SLICE, paidAnswersLeftToday(kinds, new Date(now)));
+    const room = Math.min(PAID_SLICE, quota + paid);
+    if (room > 0) return { room, waiting: null };
+    const free = kinds.includes("serpapi") ? "today's SerpApi share" : "today's free allowance";
+    const empty = kinds.includes("dataforseo") ? paidRouteEmpty("dataforseo", new Date(now)) : null;
+    if (empty) return { room: 0, waiting: `${label}: ${free} is used and the DataForSEO balance is empty (top it up at app.dataforseo.com); continues tomorrow or after a top-up` };
+    return { room: 0, waiting: `${label}: ${free}${hasPaid ? " and today's paid limit are" : " is"} used; continues tomorrow` };
+  };
+  const resting = browserCoolingDown(engine, now);
+  if (route && (engine === "google_ai_mode" || settings.mode === "byok" || resting)) return keyRoom();
   if (resting && browserOnly) return { room: 0, waiting: `${label} rests after a block until ${resting.until.slice(11, 16)} UTC` };
   const signedIn = engine === "chatgpt" ? chatGptSignedInUsable(now) : isProfileConnected(engine);
   const day = budgetExhausted(engine, signedIn, now);
-  if (day?.window === "day") return { room: 0, waiting: `${label} reached its safe daily limit; continues tomorrow` };
+  if (day?.window === "day") return route ? keyRoom() : { room: 0, waiting: `${label} reached its safe daily limit; continues tomorrow` };
   // The hourly cap is handled inside the audit (it waits); what is left of the day decides the slice
   const left = budgetLeftToday(engine, signedIn, now);
   return { room: Number.isFinite(left) ? left : PAID_SLICE, waiting: null };
@@ -141,7 +160,9 @@ export async function runAutopilot(now = Date.now()): Promise<void> {
   lastCheck = now;
   const db = getRawDb();
   // One crawl at a time on this computer (audits, the rolling schedule, calibration): engines share
-  // its address and its saved profiles
+  // its address and its saved profiles. A row left "running" by a process that died is closed first,
+  // or it would hold the autopilot until something else happened to close it
+  closeStaleBatches();
   if ((db.prepare("SELECT COUNT(*) AS n FROM crawl_batches WHERE status = 'running'").get() as { n: number }).n > 0) return;
   if (rollingAuditRunning() || getCalibration()?.status === "running") return;
 

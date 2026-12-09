@@ -1,9 +1,9 @@
-import { ENGINE_IDS, ENGINES } from "@prismgeo/core";
+import { CAPTURE_METHOD_LABELS, ENGINE_IDS, ENGINES } from "@prismgeo/core";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { getRawDb, getSettings } from "@prismgeo/db";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
-import { isProfileConnected, apiKeyFor, type ApiKeys } from "@prismgeo/crawler";
+import { activeAccountLabel, isProfileConnected, apiKeyFor, type ApiKeys } from "@prismgeo/crawler";
 import EngineSessionsPanel from "@/components/EngineSessionsPanel";
 import { CopyButton } from "@/components/CopyButton";
 import { Badge, Card, CardHeader, Dot, Meter, Notice, PageHeader, buttonClass, engineLabel, formatWhen, plural, type Tone } from "@/components/ui";
@@ -17,14 +17,10 @@ export const metadata: Metadata = { title: "Engines" };
 /** Recent audits used for timing, capture methods and the failure list (status comes from engine-state). */
 const RECENT_BATCHES = 3;
 const API_ENGINES: string[] = ENGINE_IDS.filter((e) => ENGINES[e].routes.keyed.length > 0);
-const KEY_NAME: Record<string, string> = { chatgpt: "OpenAI", gemini: "Gemini", perplexity: "Perplexity", google_aio: "SerpApi", google_ai_mode: "SerpApi or Apify" };
-const METHOD_LABEL: Record<string, string> = {
-  browser: "free browser",
-  browser_signed_in: "signed-in session",
-  api: "API",
-  provider: "data provider",
-  manual: "captured by hand",
-};
+/** The key an engine's "Add …" button names (an Apify credential is a token, not a key). */
+const KEY_NAME: Record<string, string> = { chatgpt: "an OpenAI key", gemini: "a Gemini key", perplexity: "a Perplexity key", google_aio: "a SerpApi key", google_ai_mode: "a SerpApi key or Apify token" };
+// The same names the Answers page uses for how an answer was captured
+const METHOD_LABEL: Record<string, string> = Object.fromEntries(Object.entries(CAPTURE_METHOD_LABELS).map(([k, v]) => [k, String(v).toLowerCase()]));
 const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);
 
 interface Failure {
@@ -94,13 +90,15 @@ export default async function EnginesPage() {
         ? "Not asked in audits. Switch it on in Settings → Engines & access."
         : id === "copilot" && v.state === "not_set_up"
         ? "Needs a signed-in Microsoft account"
-        : id === "google_ai_mode" && h.route !== "api" && !h.apiFallback
-          ? "Needs a SerpApi key, an Apify token or the DataForSEO data provider (no browser route)"
+        : id === "google_ai_mode"
+          ? h.route === "api" || h.apiFallback
+            ? `${h.routeLabel || "SerpApi, DataForSEO or Apify"} (no browser route: Google blocks automated browsers in AI Mode)`
+            : "Needs a SerpApi key, an Apify token or the DataForSEO data provider (no browser route)"
         : h.route === "api"
-          ? h.routeLabel || `${keyName} API key`
+          ? h.routeLabel || `${keyName}`
           : h.restingUntil
-            ? `Browser resting after a block until ${new Date(h.restingUntil).toLocaleString("en-GB", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })}${h.apiFallback ? `; ${h.routeLabel || `${keyName} API key`} answers meanwhile` : ""}`
-            : `${h.route === "signed_in" ? "Signed-in session" : "Free browser (logged out)"}${h.apiFallback ? `, ${h.routeLabel || `${keyName} API key`} if blocked` : ""}`;
+            ? `Browser resting after a block until ${new Date(h.restingUntil).toLocaleString("en-GB", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })}${h.apiFallback ? `; ${h.routeLabel || keyName} answers meanwhile` : ""}`
+            : `${h.route === "signed_in" ? `Signed-in session (${activeAccountLabel(id) === "default" ? "main account" : activeAccountLabel(id) ?? "main account"})` : "Free browser (logged out)"}${h.apiFallback ? `, ${h.routeLabel || keyName} if blocked` : ""}`;
     const methods = Object.entries(
       er.reduce<Record<string, number>>((acc, r) => ((acc[r.capture_method] = (acc[r.capture_method] || 0) + 1), acc), {})
     ).map(([m, n]) => `${n} via ${METHOD_LABEL[m] || m}`);
@@ -153,7 +151,7 @@ export default async function EnginesPage() {
         }
         actions={
           <Link href="/settings?tab=engines" className={buttonClass("secondary")}>
-            API keys &amp; mode
+            Accounts, keys &amp; mode
           </Link>
         }
       />
@@ -196,7 +194,7 @@ export default async function EnginesPage() {
                     </div>
                     <Meter
                       value={r.share ?? 0}
-                      tone={r.status.tone === "success" ? "success" : r.status.tone === "warning" ? "warning" : "danger"}
+                      tone={(r.share ?? 0) >= 0.8 ? "success" : (r.share ?? 0) >= 0.4 ? "warning" : "danger"}
                       label={`${engineLabel(r.engine)}: ${r.captured} of ${r.attempted} answered`}
                     />
                     <div className="flex justify-between text-xs text-zinc-500 tabular">
@@ -210,8 +208,10 @@ export default async function EnginesPage() {
               </div>
 
               <div className="min-w-0 space-y-2">
-                {r.state === "working" ? (
+                {r.state === "working" && !(r.attempted > 0 && r.captured < r.attempted) ? (
                   <p className="text-sm text-zinc-500">Nothing to fix.</p>
+                ) : r.state === "working" ? (
+                  <p className="text-sm text-zinc-700">{r.reason ?? `Latest audit: ${r.captured} of ${r.attempted} answered; the rest are asked again by the next audits.`}</p>
                 ) : (
                   <>
                     {r.reason && <p className="text-sm text-zinc-700">{r.reason}</p>}
@@ -223,7 +223,7 @@ export default async function EnginesPage() {
                   <div className="flex flex-wrap gap-2">
                     {r.canUseKey && (
                       <Link href="/settings?tab=engines" className={buttonClass("secondary", "sm")}>
-                        Add {KEY_NAME[r.engine]} key
+                        Add {KEY_NAME[r.engine]}
                       </Link>
                     )}
                     {r.needsSession && (
@@ -247,7 +247,7 @@ export default async function EnginesPage() {
           <dl className="grid grid-cols-1 gap-x-6 gap-y-3 px-5 pb-4 text-sm sm:grid-cols-2 lg:grid-cols-3">
             <div>
               <dt className="text-zinc-500">Mode</dt>
-              <dd className="text-zinc-800">{mode === "hybrid" ? "Browser, then API key if blocked" : mode === "byok" ? "API key when saved" : "Free browser only"}</dd>
+              <dd className="text-zinc-800">{mode === "hybrid" ? "Free first, then keys" : mode === "byok" ? "Keys and provider only" : "Free browser mode"}</dd>
             </div>
             {rows.map((r) => (
               <div key={r.engine}>

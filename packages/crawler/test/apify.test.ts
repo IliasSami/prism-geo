@@ -63,10 +63,11 @@ test("a refused token or an empty balance stops the engine", async () => {
   }
 });
 
-test("route order for Google AI Mode: DataForSEO, then SerpApi, then Apify; Apify is AI Mode only", () => {
+test("route order for Google AI Mode: SerpApi, then DataForSEO, then Apify; Apify is AI Mode only", () => {
   assert.equal(apiRouteLabel("google_ai_mode", { apify: "t" }), "Apify");
   assert.equal(apiRouteLabel("google_ai_mode", { apify: "t", serpapi: "s" }), "SerpApi");
-  assert.equal(apiRouteLabel("google_ai_mode", { apify: "t", serpapi: "s", dataforseo: "l:p" }), "DataForSEO");
+  assert.equal(apiRouteLabel("google_ai_mode", { apify: "t", serpapi: "s", dataforseo: "l:p" }), "SerpApi");
+  assert.equal(apiRouteLabel("google_ai_mode", { apify: "t", dataforseo: "l:p" }), "DataForSEO");
   assert.equal(apiRouteFor("google_aio", { apify: "t" }), null);
   assert.equal(apiRouteFor("chatgpt", { apify: "t" }), null);
 });

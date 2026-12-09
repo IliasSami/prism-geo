@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSettings, getRawDb, getDbPath } from "@prismgeo/db";
 import { jsonError, parseBody, route } from "../_lib/http";
-import { MASK, isMasked, maskKey, maskProxyUrl, unmaskProxyUrl } from "../_lib/secrets";
+import { MASK, maskKeyList, maskProxyUrl, resolveKeyList, splitKeys, unmaskProxyUrl } from "../_lib/secrets";
 import {
   BYOK_PROVIDERS,
   ENGINE_IDS,
@@ -45,6 +45,11 @@ const DEFAULT_CRAWLER = {
   pacing: "safe",
   // IANA zone the start hour is in; the browser sends its own, the scheduler falls back to the server's
   scheduleTimeZone: "",
+  // SerpApi: 0 = spread the plan over the month; 1–28 = use it up by that day (before a monthly report)
+  serpapiSpendByDay: 0,
+  // Cost ladder: USD a day that paid routes (DataForSEO, OpenAI, Perplexity, Apify) may spend once the
+  // free browser budget and free key allowances are used; 0 = never pay
+  paidDailyLimitUsd: 0.5,
 };
 
 const crawlerSchema = z.object({
@@ -61,6 +66,12 @@ const crawlerSchema = z.object({
   scheduleEnabled: z.boolean({ error: "scheduleEnabled must be true or false" }).optional(),
   schedulePromptsPerDay: intSchema(1, 200, "Questions per day").optional(),
   scheduleHour: intSchema(0, 23, "The start hour").optional(),
+  serpapiSpendByDay: intSchema(0, 28, "The SerpApi spend-by day").optional(),
+  paidDailyLimitUsd: z
+    .number({ error: "The daily limit for paid answers must be a number" })
+    .min(0, "The daily limit for paid answers cannot be negative")
+    .max(100, "The daily limit for paid answers can be at most $100")
+    .optional(),
   pacing: z.enum(["safe", "fast"], { error: 'pacing must be "safe" or "fast"' }).optional(),
   desktopNotifications: z.boolean({ error: "desktopNotifications must be true or false" }).optional(),
   scheduleTimeZone: z
@@ -105,8 +116,10 @@ function readSettings() {
 export const GET = route("settings GET", async () => {
   const { byok, engines, crawler } = readSettings();
   return NextResponse.json({
-    byok: Object.fromEntries(Object.entries(byok).map(([k, v]) => [k, maskKey(v)])),
+    // Each saved key masked on its own line ("••••abcd"); a service may hold several
+    byok: Object.fromEntries(Object.entries(byok).map(([k, v]) => [k, maskKeyList(v)])),
     hasRawByok: Object.fromEntries(Object.entries(byok).map(([k, v]) => [k, Boolean(v)])),
+    keyCounts: Object.fromEntries(Object.entries(byok).map(([k, v]) => [k, splitKeys(v).length])),
     engines,
     crawler: { ...crawler, proxyUrl: maskProxyUrl(String(crawler.proxyUrl || "")) },
     dbPath: getDbPath(),
@@ -129,13 +142,17 @@ export const POST = route("settings POST", async (request: Request) => {
     const keys: Record<string, string> = { ...current.byok };
     for (const [provider, value] of Object.entries(byok)) {
       if (value === undefined) continue;
-      const trimmed = (value ?? "").trim();
-      if (isMasked(trimmed)) continue; // the masked value shown by GET: unchanged
-      const keyError = byokKeyError(provider, trimmed);
-      if (keyError) return jsonError(keyError, 400);
-      keys[provider] = trimmed;
+      // Masked entries (as GET returns them) keep their saved key; others are added; missing ones are removed
+      const { keys: list, added } = resolveKeyList((value ?? "").trim(), current.byok[provider as ByokProvider]);
+      for (const k of added) {
+        const keyError = byokKeyError(provider, k);
+        if (keyError) return jsonError(keyError, 400);
+      }
+      keys[provider] = list.join("\n");
     }
     writes.push(["byok_api_keys", keys]);
+    // A new DataForSEO login is tried at once, not after the empty-balance pause (cost-ladder.ts)
+    if (keys.dataforseo !== current.byok.dataforseo) writes.push(["paid_route_empty", {}]);
   }
 
   if (engines) writes.push(["engine_settings", { ...current.engines, ...engines }]);

@@ -1,5 +1,6 @@
 import { EngineBlockedError, assertRealAnswer, cleanCitationUrl, type EngineAnswer } from "./browser-session";
-import { spendSerpApi } from "./serpapi-quota";
+import { ApiBudgetError, noteSerpApiAccountError, serpApiKeys, spendSerpApi } from "./serpapi-quota";
+import { ESTIMATED_COST_USD, PaidBudgetError, ROUTE_TIER, admitPaidCall, clearPaidRouteEmpty, markPaidRouteEmpty } from "./cost-ladder";
 import { NoAiOverviewError } from "./google-aio";
 import { ProviderAccountError, markdownToText, organicFrom, runDataForSeo, type DataForSeoOptions } from "./dataforseo";
 
@@ -31,26 +32,46 @@ export type ApiRoute =
   | { kind: "gemini" | "openai" | "perplexity" | "serpapi" | "apify"; key: string };
 
 /**
- * Which paid route answers an engine, or null when none is saved. DataForSEO captures what the
- * consumer interface showed, so it is preferred for ChatGPT, Gemini and Google AI Overviews over
- * a model API. For Perplexity both routes are the Sonar API; the user's own Perplexity key is used
- * first (no provider fee), DataForSEO otherwise.
+ * The key routes that can answer an engine, cheapest first (see cost-ladder.ts): free allowances
+ * (SerpApi's free plan, a Gemini AI Studio key's free tier) before pay-as-you-go routes, and among
+ * paid routes the one with the lowest price per answer first. DataForSEO captures what the consumer
+ * interface showed, so it is also the most faithful paid route for ChatGPT, Gemini and Google. For
+ * Perplexity both routes are the Sonar API; the user's own key has no provider fee, so it goes first.
+ * The browser on this computer (free) is tried before any of these by the orchestrator in hybrid mode.
  */
-export function apiRouteFor(engine: string, keys: ApiKeys): ApiRoute | null {
-  const dfs = keys.dataforseo?.trim() || "";
-  const own = (kind: "gemini" | "openai" | "perplexity" | "serpapi" | "apify") => {
-    const key = keys[kind]?.trim() || "";
-    return key ? ({ kind, key } as const) : null;
+export function apiRoutesFor(engine: string, keys: ApiKeys): ApiRoute[] {
+  // Several keys may be saved per service (Settings → Keys): each becomes a route of its own, tried in
+  // the saved order, so a refused, rate-limited or empty one hands over to the next. SerpApi's keys
+  // stay one route, since its quota picks the key with room today (serpapi-quota.ts).
+  const own = (kind: "gemini" | "openai" | "perplexity" | "serpapi" | "apify"): ApiRoute[] => {
+    if (kind === "serpapi") return keys.serpapi?.trim() ? [{ kind, key: keys.serpapi.trim() }] : [];
+    return serpApiKeys(keys[kind]).map((key) => ({ kind, key }));
   };
-  const provider = dfs ? ({ kind: "dataforseo", credential: dfs } as const) : null;
-  if (engine === "chatgpt") return provider || own("openai");
-  if (engine === "gemini") return provider || own("gemini");
-  if (engine === "google_aio") return provider || own("serpapi");
-  // SerpApi before Apify: SerpApi's free plan covers a few hundred searches a month, while Apify
-  // charges its free plan far more per AI Mode answer than its paid plans
-  if (engine === "google_ai_mode") return provider || own("serpapi") || own("apify");
-  if (engine === "perplexity") return own("perplexity") || provider;
-  return null;
+  const provider: ApiRoute[] = serpApiKeys(keys.dataforseo).map((credential) => ({ kind: "dataforseo", credential }));
+  const chain: ApiRoute[] =
+    engine === "chatgpt"
+      ? [...provider, ...own("openai")]
+      : engine === "gemini"
+        ? [...own("gemini"), ...provider]
+        : engine === "google_aio"
+          ? [...own("serpapi"), ...provider]
+          : // SerpApi's free plan, then DataForSEO; Apify last, as its free plan charges far more per AI Mode answer
+            engine === "google_ai_mode"
+            ? [...own("serpapi"), ...provider, ...own("apify")]
+            : engine === "perplexity"
+              ? [...own("perplexity"), ...provider]
+              : [];
+  return chain;
+}
+
+/** The first (cheapest) key route for an engine, or null when none is saved. */
+export function apiRouteFor(engine: string, keys: ApiKeys): ApiRoute | null {
+  return apiRoutesFor(engine, keys)[0] ?? null;
+}
+
+/** True when an engine's key routes include one that costs money per answer. */
+export function hasPaidRoute(engine: string, keys: ApiKeys): boolean {
+  return apiRoutesFor(engine, keys).some((r) => ROUTE_TIER[r.kind] === "paid");
 }
 
 /** The credential that unlocks a paid route for an engine, or "" when none is saved. */
@@ -70,8 +91,8 @@ export function apiRouteLabel(engine: string, keys: ApiKeys): string | null {
  * True when the engine's paid route is asked from a chosen country (Settings → Search location).
  * Gemini's API has no location setting, so its answers cannot be placed in a market.
  */
-export function apiRouteTargetsLocation(engine: string, keys: ApiKeys): boolean {
-  const kind = apiRouteLocation(engine, keys);
+export function apiRouteTargetsLocation(engine: string, keys: ApiKeys, locatedOnly = false): boolean {
+  const kind = apiRouteLocation(engine, keys, locatedOnly);
   return kind === "interface" || kind === "model";
 }
 
@@ -83,13 +104,22 @@ export function apiRouteTargetsLocation(engine: string, keys: ApiKeys): boolean 
  *   when DataForSEO relays Sonar). Located, but a different product from the app buyers use.
  * - "unlocated": Gemini's API, which cannot choose a country.
  */
-export function apiRouteLocation(engine: string, keys: ApiKeys): "interface" | "model" | "unlocated" | null {
-  const route = apiRouteFor(engine, keys);
-  if (!route) return null;
+export function apiRouteLocation(engine: string, keys: ApiKeys, locatedOnly = false): "interface" | "model" | "unlocated" | null {
+  const routes = apiRoutesFor(engine, keys);
+  // With "Only search from the search location", routes that cannot choose a country are skipped
+  const route = locatedOnly ? (routes.find((r) => routeLocation(engine, r) !== "unlocated") ?? routes[0]) : routes[0];
+  return route ? routeLocation(engine, route) : null;
+}
+
+/** How one route relates to the search location (see apiRouteLocation). */
+function routeLocation(engine: string, route: ApiRoute): "interface" | "model" | "unlocated" {
   if (route.kind === "gemini") return "unlocated";
   if (route.kind === "openai" || route.kind === "perplexity" || engine === "perplexity") return "model";
   return "interface";
 }
+
+/** Names one saved credential in records (its last 8 characters; never the whole credential). */
+export const credentialId = (credential: string) => credential.slice(-8);
 
 /** The API rejected the key or the account has no access; retrying cannot help. */
 export class ApiKeyRejectedError extends Error {}
@@ -219,17 +249,42 @@ function overviewText(blocks: any[]): string {
   return lines.join("\n").trim();
 }
 
-async function serpApiOverview(query: string, key: string, opts: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
+/**
+ * Runs one SerpApi search with a key from the pool (`keys` may hold several; the quota picks the one
+ * with room today). A key SerpApi refuses, or that has run out of searches or hit its hourly limit,
+ * is noted and the search goes to the next key; other errors are the question's real outcome.
+ */
+async function withSerpApiKey<T>(keys: string, purpose: DataForSeoOptions["serpApiPurpose"], run: (key: string) => Promise<T>): Promise<T> {
+  let last: unknown = null;
+  for (let i = 0; i < Math.max(1, serpApiKeys(keys).length); i++) {
+    const key = await spendSerpApi(keys, 1, purpose);
+    try {
+      return await run(key);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const noted = noteSerpApiAccountError(key, msg);
+      if (!noted && !(err instanceof EngineBlockedError) && !(err instanceof ApiKeyRejectedError)) throw err;
+      last = err;
+    }
+  }
+  throw last;
+}
+
+async function serpApiOverview(query: string, keys: string, opts: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
+  return withSerpApiKey(keys, opts.serpApiPurpose, (key) => serpApiOverviewWith(query, key, opts));
+}
+
+async function serpApiOverviewWith(query: string, key: string, opts: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
   const params = new URLSearchParams({ engine: "google", q: query, hl: (opts.language || "en").slice(0, 2), gl: countryCodeFor(opts.location) || "us", api_key: key });
   if (opts.place || opts.location) params.set("location", (opts.place || opts.location)!);
   if (opts.noCache) params.set("no_cache", "true");
-  await spendSerpApi(key, 1, opts.serpApiPurpose);
   const data = await getJson("SerpApiAio", `https://serpapi.com/search.json?${params}`);
   if (data.error) throw new Error(`[SerpApiAio] ${data.error}`);
   let overview = data.ai_overview;
   // Overviews that load lazily come back as a token for a second request
   if (overview?.page_token && !overview.text_blocks) {
     const more = new URLSearchParams({ engine: "google_ai_overview", page_token: overview.page_token, api_key: key });
+    // The follow-up request is charged to the same key's plan
     await spendSerpApi(key, 1, opts.serpApiPurpose);
     overview = (await getJson("SerpApiAio", `https://serpapi.com/search.json?${more}`)).ai_overview;
   }
@@ -253,13 +308,16 @@ interface SerpBlock {
   text_blocks?: SerpBlock[];
   rows?: string[][];
 }
-async function serpApiAiMode(query: string, key: string, opts: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
+async function serpApiAiMode(query: string, keys: string, opts: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
+  return withSerpApiKey(keys, opts.serpApiPurpose, (key) => serpApiAiModeWith(query, key, opts));
+}
+
+async function serpApiAiModeWith(query: string, key: string, opts: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
   const params = new URLSearchParams({ engine: "google_ai_mode", q: query, api_key: key, hl: (opts.language || "en").slice(0, 2) });
   if (opts.place || opts.location) params.set("location", (opts.place || opts.location)!);
   const country = countryCodeFor(opts.location);
   if (country) params.set("gl", country);
   if (opts.noCache) params.set("no_cache", "true");
-  await spendSerpApi(key, 1, opts.serpApiPurpose);
   const data = await getJson("SerpApiAiMode", `https://serpapi.com/search.json?${params}`);
   if (data.error) throw new Error(`[SerpApiAiMode] ${data.error}`);
   const lines: string[] = [];
@@ -348,21 +406,30 @@ export async function apifyAiMode(query: string, token: string, opts: DataForSeo
   return parseApifyAiMode(items, query);
 }
 
-export async function runApiEngine(engine: ApiEngine, query: string, keys: ApiKeys, providerOptions: DataForSeoOptions = {}): Promise<EngineAnswer> {
-  const route = apiRouteFor(engine, keys);
-  if (!route) throw new ApiKeyRejectedError(`No API key saved for ${engine}`);
-  const start = Date.now();
-  let result: Omit<EngineAnswer, "executionMs">;
-  if (route.kind === "dataforseo") {
-    try {
-      result = await runDataForSeo(engine, query, route.credential, providerOptions);
-    } catch (err) {
-      // A refused login or an empty balance stops the engine like a rejected key does
-      if (err instanceof ProviderAccountError) throw new ApiKeyRejectedError(err.message);
-      throw err;
+/** One answer through one key route. Paid routes are admitted against today's cap first. */
+async function runRoute(engine: ApiEngine, route: ApiRoute, query: string, providerOptions: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
+  const release = admitPaidCall(route.kind, new Date(), route.kind === "dataforseo" ? credentialId(route.credential) : undefined);
+  try {
+    if (route.kind === "dataforseo") {
+      try {
+        const answer = await runDataForSeo(engine, query, route.credential, providerOptions);
+        clearPaidRouteEmpty("dataforseo", credentialId(route.credential));
+        return answer;
+      } catch (err) {
+        // An empty balance or a reached cost limit is a spent allowance (top up, or the next route /
+        // the browser answers); a refused login stops this route like a rejected key does
+        if (err instanceof ProviderAccountError) {
+          if (/top up|balance|payment required|cost limit/i.test(err.message)) {
+            const reason = "DataForSEO balance is empty or its cost limit is reached: top it up at app.dataforseo.com";
+            markPaidRouteEmpty("dataforseo", reason, new Date(), credentialId(route.credential));
+            throw new PaidBudgetError(`${reason} (${err.message})`);
+          }
+          throw new ApiKeyRejectedError(err.message);
+        }
+        throw err;
+      }
     }
-  } else {
-    result =
+    const result =
       route.kind === "gemini"
         ? await geminiApi(query, route.key)
         : route.kind === "openai"
@@ -370,13 +437,52 @@ export async function runApiEngine(engine: ApiEngine, query: string, keys: ApiKe
           : route.kind === "apify"
             ? await apifyAiMode(query, route.key, providerOptions)
             : route.kind === "serpapi"
-            ? engine === "google_ai_mode"
-              ? await serpApiAiMode(query, route.key, providerOptions)
-              : await serpApiOverview(query, route.key, providerOptions)
-            : await perplexityApi(query, route.key, providerOptions);
+              ? engine === "google_ai_mode"
+                ? await serpApiAiMode(query, route.key, providerOptions)
+                : await serpApiOverview(query, route.key, providerOptions)
+              : await perplexityApi(query, route.key, providerOptions);
+    // Paid routes that report no price are charged at a deliberately high estimate (cost-ladder.ts)
+    return ROUTE_TIER[route.kind] === "paid" && !(Number(result.costUsd) > 0) ? { ...result, costUsd: ESTIMATED_COST_USD[route.kind], costEstimated: true } : result;
+  } finally {
+    release();
   }
+}
+
+/**
+ * Answers a question through the engine's key routes, cheapest first. A route whose allowance is
+ * spent (SerpApi's daily share, today's paid cap) or whose key is refused is skipped for the next;
+ * any other failure (no AI Overview, network, a non-answer) is the question's real outcome and is
+ * not retried on a dearer route. When every route is spent the budget error wins, so the engine
+ * waits for tomorrow (or the browser) instead of being reported as having a broken key.
+ */
+export async function runApiEngine(engine: ApiEngine, query: string, keys: ApiKeys, providerOptions: DataForSeoOptions = {}): Promise<EngineAnswer> {
+  const all = apiRoutesFor(engine, keys);
+  const routes = providerOptions.locatedOnly ? all.filter((r) => routeLocation(engine, r) !== "unlocated") : all;
+  if (!routes.length) throw new ApiKeyRejectedError(all.length ? `No saved route for ${engine} can ask from the search location` : `No API key saved for ${engine}`);
+  const start = Date.now();
+  let result: Omit<EngineAnswer, "executionMs"> | null = null;
+  let route: ApiRoute = routes[0];
+  let budgetErr: Error | null = null;
+  let keyErr: Error | null = null;
+  let limitErr: Error | null = null;
+  for (const [i, r] of routes.entries()) {
+    try {
+      result = await runRoute(engine, r, query, providerOptions);
+      route = r;
+      break;
+    } catch (err) {
+      if (err instanceof ApiBudgetError) budgetErr = err;
+      else if (err instanceof ApiKeyRejectedError) keyErr = err;
+      // A key's rate limit or quota (429) is that key's allowance, not the question's outcome: the
+      // next saved key (or the next route) answers; with none left the engine is reported as limited
+      else if (err instanceof EngineBlockedError && i < routes.length - 1 && /\(429\)/.test(err.message)) limitErr = err;
+      else throw err;
+    }
+  }
+  if (!result) throw budgetErr ?? limitErr ?? keyErr ?? new ApiKeyRejectedError(`No usable API route for ${engine}`);
   assertRealAnswer(result.responseText, `${engine}-${route.kind}`, query);
-  const country = apiRouteTargetsLocation(engine, keys) ? countryCodeFor(providerOptions.location) : null;
+  // The country label follows the route that actually answered
+  const country = routeLocation(engine, route) !== "unlocated" ? countryCodeFor(providerOptions.location) : null;
   // Routes that take a place inside the country: Google through SerpApi or DataForSEO, and OpenAI
   const takesPlace = route.kind === "openai" || (engine.startsWith("google_") && (route.kind === "serpapi" || route.kind === "dataforseo"));
   const place = country && takesPlace && providerOptions.place ? providerOptions.place : undefined;

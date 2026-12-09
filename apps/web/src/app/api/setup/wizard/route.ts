@@ -135,8 +135,11 @@ export const POST = route("setup/wizard", async (request: Request) => {
     if (byok) {
       const keys = { ...getSettings<Record<string, string>>("byok_api_keys", {}) };
       for (const [provider, value] of Object.entries(byok)) {
-        // Only new keys are saved here; clearing keys is done in Settings
-        if (typeof value === "string" && value.trim() && !value.includes("••••")) keys[provider] = value.trim();
+        // Only new keys are saved here, added to any saved for the service; clearing keys is done in Settings
+        if (typeof value === "string" && value.trim() && !value.includes("••••")) {
+          const list = [...new Set([...String(keys[provider] ?? "").split(/[\s,;]+/), ...value.trim().split(/[\s,;]+/)].filter(Boolean))];
+          keys[provider] = list.join("\n");
+        }
       }
       save.run("byok_api_keys", JSON.stringify(keys), now);
     }

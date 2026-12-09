@@ -24,7 +24,7 @@ export class CopilotEngineCrawler {
     return isProfileConnected("copilot");
   }
   public static readonly unavailableReason =
-    "Microsoft Copilot requires a signed-in session: connect a Microsoft account under Settings → Signed-in sessions";
+    "Microsoft Copilot requires a signed-in session: connect a Microsoft account under Settings → Engines & access → Signed-in sessions";
 
   public static async execute(query: string, existingBrowser?: Browser): Promise<CopilotResult> {
     if (!CopilotEngineCrawler.available) {

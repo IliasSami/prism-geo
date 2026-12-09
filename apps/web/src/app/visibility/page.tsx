@@ -150,6 +150,11 @@ export default async function VisibilityPage({ searchParams }: { searchParams: P
       <PageHeader
         title="Competitors"
         description={`Share of ${plural(answers, "unbranded answer")}${engine === "all" ? "" : ` from ${engineLabel(engine)}`} naming each company. Ranges are 95% likely intervals.`}
+        actions={
+          <LinkButton href="/settings?tab=competitors" variant="secondary" size="sm">
+            Manage competitors
+          </LinkButton>
+        }
       />
 
       <LastAuditFailed latest={getLatestAudit(brand.id)} />

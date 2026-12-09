@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { ChevronDown, Plus, Check, Loader2 } from "lucide-react";
 import Link from "next/link";
+import { NOT_RUNNING } from "./request";
 
 interface BrandItem {
   id: string;
@@ -135,7 +136,7 @@ export function BrandSwitcher({
       }
       setSwitchError(((await res.json().catch(() => null)) as { error?: string } | null)?.error || "Could not switch client. Try again.");
     } catch {
-      setSwitchError("Could not reach PrismGEO. Try again.");
+      setSwitchError(NOT_RUNNING);
     }
     // The list stays open so the message is seen next to the clients
     setLoading(false);

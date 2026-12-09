@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Trash2, Check, RefreshCw, Sparkles } from "lucide-react";
 import { Button, Card, CardHeader, EmptyState, IconButton, Notice, cn, engineLabel, inputClass } from "@/components/ui";
 import { cleanDomain, cleanedHint, domainError } from "@/components/domain";
+import { NOT_RUNNING } from "./request";
 
 interface Competitor {
   id: string;
@@ -66,7 +67,7 @@ export default function CompetitorsPanel({ brandId }: { brandId?: string }) {
       await load();
       if (method !== "PATCH") loadSuggestions();
     } catch {
-      setMessage({ ok: false, text: "Could not reach PrismGEO. Try again.", at: key });
+      setMessage({ ok: false, text: NOT_RUNNING, at: key });
     } finally {
       setBusy(null);
     }
@@ -86,7 +87,7 @@ export default function CompetitorsPanel({ brandId }: { brandId?: string }) {
         at: "recheck",
       });
     } catch {
-      setMessage({ ok: false, text: "Could not reach PrismGEO. Try again.", at: "recheck" });
+      setMessage({ ok: false, text: NOT_RUNNING, at: "recheck" });
     } finally {
       setBusy(null);
     }
