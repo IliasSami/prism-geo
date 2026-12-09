@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { getSettings, getRawDb, getDbPath } from "@prismgeo/db";
 import { jsonError, parseBody, route } from "../_lib/http";
-import { MASK, isMasked, maskKey, maskProxyUrl, unmaskProxyUrl } from "../_lib/secrets";
+import { MASK, maskKeyList, maskProxyUrl, resolveKeyList, splitKeys, unmaskProxyUrl } from "../_lib/secrets";
 import {
   BYOK_PROVIDERS,
   ENGINE_IDS,
@@ -116,8 +116,10 @@ function readSettings() {
 export const GET = route("settings GET", async () => {
   const { byok, engines, crawler } = readSettings();
   return NextResponse.json({
-    byok: Object.fromEntries(Object.entries(byok).map(([k, v]) => [k, maskKey(v)])),
+    // Each saved key masked on its own line ("••••abcd"); a service may hold several
+    byok: Object.fromEntries(Object.entries(byok).map(([k, v]) => [k, maskKeyList(v)])),
     hasRawByok: Object.fromEntries(Object.entries(byok).map(([k, v]) => [k, Boolean(v)])),
+    keyCounts: Object.fromEntries(Object.entries(byok).map(([k, v]) => [k, splitKeys(v).length])),
     engines,
     crawler: { ...crawler, proxyUrl: maskProxyUrl(String(crawler.proxyUrl || "")) },
     dbPath: getDbPath(),
@@ -140,11 +142,13 @@ export const POST = route("settings POST", async (request: Request) => {
     const keys: Record<string, string> = { ...current.byok };
     for (const [provider, value] of Object.entries(byok)) {
       if (value === undefined) continue;
-      const trimmed = (value ?? "").trim();
-      if (isMasked(trimmed)) continue; // the masked value shown by GET: unchanged
-      const keyError = byokKeyError(provider, trimmed);
-      if (keyError) return jsonError(keyError, 400);
-      keys[provider] = trimmed;
+      // Masked entries (as GET returns them) keep their saved key; others are added; missing ones are removed
+      const { keys: list, added } = resolveKeyList((value ?? "").trim(), current.byok[provider as ByokProvider]);
+      for (const k of added) {
+        const keyError = byokKeyError(provider, k);
+        if (keyError) return jsonError(keyError, 400);
+      }
+      keys[provider] = list.join("\n");
     }
     writes.push(["byok_api_keys", keys]);
     // A new DataForSEO login is tried at once, not after the empty-balance pause (cost-ladder.ts)

@@ -122,6 +122,7 @@ test("an empty DataForSEO balance is remembered: no more refused calls until the
     globalThis.fetch = original;
     clearPaidRouteEmpty("dataforseo");
     setSettings("crawler_settings", {});
+    setSettings("byok_api_keys", {});
   }
 });
 
@@ -134,4 +135,33 @@ test("the browser is a usable free route unless most recent answers were tailore
   // Paid captures never count toward the judgement
   for (let i = 0; i < 20; i++) store("gemini", "provider", { localisedTo: "BD" });
   assert.equal(browserAnswersUsable("gemini"), true);
+});
+
+test("several DataForSEO logins: an empty one hands over to the next; the route is empty only when all are", async () => {
+  setSettings("crawler_settings", { paidDailyLimitUsd: 1 });
+  const original = globalThis.fetch;
+  const seen: string[] = [];
+  try {
+    globalThis.fetch = (async (_url: string, init?: RequestInit) => {
+      const auth = String((init?.headers as Record<string, string>)?.Authorization ?? "");
+      const login = Buffer.from(auth.replace(/^Basic /, ""), "base64").toString().split(":")[0];
+      seen.push(login);
+      return login === "first" ? new Response(JSON.stringify({ status_code: 40200, status_message: "Payment Required.", tasks: [] })) : new Response(JSON.stringify(dfsAiMode));
+    }) as typeof fetch;
+    const keys = { dataforseo: "first:pass-aaaa\nsecond:pass-bbbb" };
+    setSettings("byok_api_keys", keys);
+    const a = await runApiEngine("google_ai_mode", "ai voice agents for shopify", keys);
+    assert.equal(a.provider, "dataforseo");
+    assert.deepEqual(seen, ["first", "second"]);
+    assert.ok(paidRouteEmpty("dataforseo", new Date(), "pass-aaaa".slice(-8)), "the first login is marked empty");
+    assert.equal(paidRouteEmpty("dataforseo"), null, "the route is not empty while the second login answers");
+    seen.length = 0;
+    await runApiEngine("google_ai_mode", "ai voice agents for shopify", keys);
+    assert.deepEqual(seen, ["second"], "the empty login is not asked again during its pause");
+  } finally {
+    globalThis.fetch = original;
+    clearPaidRouteEmpty("dataforseo");
+    setSettings("crawler_settings", {});
+    setSettings("byok_api_keys", {});
+  }
 });

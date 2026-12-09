@@ -3,7 +3,7 @@ import { activeBrandFromCookies } from "@/app/api/_lib/brand";
 import { Compass } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
-import { Card, EmptyState, LinkButton, Notice, PageHeader } from "@/components/ui";
+import { Card, EmptyState, Notice, PageHeader } from "@/components/ui";
 import { RunAuditButton } from "@/components/CrawlModal";
 import { PromptsClient } from "./PromptsClient";
 
@@ -46,13 +46,10 @@ export default async function PromptsPage({ searchParams }: { searchParams: Prom
           <EmptyState
             icon={<Compass className="h-5 w-5" />}
             title="No prompts yet"
-            description="Add the questions your buyers ask an AI assistant, or let the setup wizard draft them from your client profile."
+            description="Add the questions your buyers ask an AI assistant."
             action={
               <div className="flex flex-wrap justify-center gap-2">
                 <PromptsClient prompts={[]} addOnly brandId={brand.id} />
-                <LinkButton href="/setup" variant="secondary">
-                  Open setup wizard
-                </LinkButton>
               </div>
             }
           />

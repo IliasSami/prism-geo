@@ -859,6 +859,14 @@ export class CrawlerOrchestrator {
                   // The paid plan's share is used: a browser that still works keeps the engine going,
                   // so only this question fails, with the browser's own reason
                   if (apiErr instanceof ApiBudgetError && browserWorks) throw firstErr;
+                  // The browser was blocked and every key route is spent too: the question failed in
+                  // the browser, so it is recorded as the browser's block (counted against the free
+                  // budget, shown in engine health, followed up by the scheduler), not as a budget wait
+                  if (apiErr instanceof ApiBudgetError) {
+                    viaApi = false;
+                    if (firstErr instanceof Error) firstErr.message = `${firstErr.message} (key routes for today are used too: ${(apiErr as Error).message})`;
+                    throw firstErr;
+                  }
                   throw apiErr;
                 }
               } else {
@@ -1090,7 +1098,10 @@ export class CrawlerOrchestrator {
   }): Promise<void> {
     const { runId, brandId, batchId, promptId, promptText, engine, runIdx, engineResult, brandDomain, competitorDomains, trackedEntities, pageCache } = args;
     const id = (prefix: string) => `${prefix}-${crypto.randomBytes(6).toString("hex")}`;
-    const text = engineResult.responseText;
+    // Google's highlight markers ("[Highlight start] … [Highlight end]", from SerpApi, DataForSEO and
+    // the page itself) are layout, not words of the answer
+    const text = engineResult.responseText.replace(/\s*\[Highlight (?:start|end)\]\s*/gi, (m) => (/^\s|\s$/.test(m) ? " " : "")).replace(/ {2,}/g, " ");
+    engineResult.responseText = text;
 
     // Citations: URLs in the answer and the links the engine attached, in document order
     const combinedText = `${text}\n${engineResult.citations.map((c) => c.url).join("\n")}`;

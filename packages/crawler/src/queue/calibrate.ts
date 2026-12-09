@@ -8,7 +8,7 @@ import { serpApiBudgetState } from "../engines/serpapi-quota";
 import { recordCalibrationBrowserUse } from "../engines/budgets";
 import { connectionCountry, countryName } from "../engines/location";
 import { trackedEntitiesFor } from "./manual-capture";
-import { placeInCountry } from "./crawler-orchestrator";
+import { closeStaleBatches, placeInCountry } from "./crawler-orchestrator";
 
 /**
  * Calibrates Google's location signal (uule) for the search location.
@@ -265,6 +265,7 @@ export function requestCalibration(brandId: string): CalibrationResult {
  */
 export async function runPendingCalibration(activeBrandId: string | null): Promise<void> {
   if (calibration.running) return;
+  closeStaleBatches(); // a row left "running" by a process that died must not hold calibration
   const crawling = (getRawDb().prepare("SELECT COUNT(*) AS n FROM crawl_batches WHERE status = 'running'").get() as { n: number }).n > 0;
   if (crawling) return;
   let current = getCalibration();

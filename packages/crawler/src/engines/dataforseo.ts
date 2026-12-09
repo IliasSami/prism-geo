@@ -2,7 +2,7 @@ import { EngineBlockedError, cleanCitationUrl, type EngineAnswer } from "./brows
 import { NoAiOverviewError } from "./google-aio";
 
 /**
- * DataForSEO as a capture provider (Settings → Engines, one "login:password" credential from
+ * DataForSEO as a capture provider (Settings → Engines & access, one "login:password" credential from
  * app.dataforseo.com/api-access). PrismGEO stays the analysis layer; DataForSEO returns:
  *
  * - ChatGPT and Gemini: the answer their consumer interface showed for the question
@@ -72,7 +72,7 @@ export function parseDataForSeoCredential(value: string): { login: string; passw
 export function dataForSeoError(code: number, message: string, engine: DataForSeoEngine): Error {
   const text = `[DataForSEO ${engine}] ${code}: ${message}`;
   if ([40100, 40104, 40201, 40204, 40207, 40208].includes(code)) {
-    return new ProviderAccountError(`${text}. Check the DataForSEO login and password in Settings → Engines.`);
+    return new ProviderAccountError(`${text}. Check the DataForSEO login and password in Settings → Engines & access.`);
   }
   if ([40200, 40203, 40210].includes(code)) return new ProviderAccountError(`${text}. Top up the DataForSEO balance or raise its cost limit.`);
   if ([40202, 40205, 40206, 40209].includes(code)) return new EngineBlockedError(`${text} (provider rate limit)`);
@@ -277,7 +277,7 @@ export async function runDataForSeo(
   fetchImpl: typeof fetch = fetch
 ): Promise<DataForSeoAnswer> {
   const creds = parseDataForSeoCredential(credential);
-  if (!creds) throw new ProviderAccountError("The DataForSEO credential must be login:password (Settings → Engines)");
+  if (!creds) throw new ProviderAccountError("The DataForSEO credential must be login:password (Settings → Engines & access)");
   const auth = Buffer.from(`${creds.login}:${creds.password}`).toString("base64");
   let res: Response;
   try {

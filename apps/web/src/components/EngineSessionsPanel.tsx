@@ -2,7 +2,10 @@
 
 import { useCallback, useEffect, useState } from "react";
 import { LogIn, LogOut, Loader2, Plus, RefreshCw, ShieldCheck } from "lucide-react";
+import { ENGINES } from "@prismgeo/core";
 import { Badge, Button, Card, CardHeader, Notice, cn, inputClass } from "./ui";
+import { formatLocal } from "./LocalTime";
+import { NOT_RUNNING } from "./request";
 
 interface SessionStatus {
   engine: string;
@@ -20,16 +23,16 @@ interface SessionStatus {
 }
 
 const ENGINE_INFO: Record<string, { name: string; benefit: string }> = {
-  google_aio: { name: "Google AI Overviews", benefit: "Google account: fewer \"unusual traffic\" checks (a SerpApi or DataForSEO key is the dependable route)" },
-  gemini: { name: "Google Gemini", benefit: "Google account: the signed-in Gemini model instead of the logged-out tier" },
-  chatgpt: { name: "ChatGPT", benefit: "Free account: higher limits; answers come from Temporary Chats, so your history does not shape them" },
-  perplexity: { name: "Perplexity", benefit: "Free account: removes the logged-out query cap" },
-  copilot: { name: "Microsoft Copilot", benefit: "Microsoft account: required, Copilot has no logged-out chat" },
+  google_aio: { name: ENGINES.google_aio.label, benefit: "Google account: fewer \"unusual traffic\" checks (a SerpApi key or the DataForSEO data provider is the dependable route)" },
+  gemini: { name: ENGINES.gemini.label, benefit: "Google account: the signed-in Gemini model instead of the logged-out tier" },
+  chatgpt: { name: ENGINES.chatgpt.label, benefit: "Free account: higher limits; answers come from Temporary Chats, so your history does not shape them" },
+  perplexity: { name: ENGINES.perplexity.label, benefit: "Free account: removes the logged-out query cap" },
+  copilot: { name: ENGINES.copilot.label, benefit: "Microsoft account: required, Copilot has no logged-out chat" },
 };
 const ORDER = ["google_aio", "gemini", "chatgpt", "perplexity", "copilot"];
 
 const STATE_BADGE: Record<SessionStatus["state"], { label: string; tone: "success" | "neutral" | "warning" } | null> = {
-  signed_in: { label: "Connected", tone: "success" },
+  signed_in: { label: "Signed in", tone: "success" },
   checking: { label: "Checking…", tone: "neutral" },
   not_signed_in: { label: "Not signed in", tone: "warning" },
   expired: { label: "Session expired", tone: "warning" },
@@ -42,7 +45,7 @@ const STATE_BADGE: Record<SessionStatus["state"], { label: string; tone: "succes
  * account with a verified session. Credentials are typed into the engine's own sign-in page and
  * never pass through PrismGEO.
  */
-export default function EngineSessionsPanel() {
+export default function EngineSessionsPanel({ enabled }: { enabled?: Record<string, unknown> } = {}) {
   const [sessions, setSessions] = useState<SessionStatus[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -50,13 +53,16 @@ export default function EngineSessionsPanel() {
   /** True once a load has answered; until then the skeleton shows. */
   const [loaded, setLoaded] = useState(false);
   const [loadFailed, setLoadFailed] = useState(false);
+  /** False on a server without a screen (headless, Docker): sign-in windows cannot open there. */
+  const [canOpenWindow, setCanOpenWindow] = useState(true);
 
   const load = useCallback(async () => {
     try {
       const res = await fetch("/api/engines/sessions", { cache: "no-store" });
-      const data = res.ok ? ((await res.json()) as { sessions?: SessionStatus[] }) : null;
+      const data = res.ok ? ((await res.json()) as { sessions?: SessionStatus[]; canOpenWindow?: boolean }) : null;
       if (!Array.isArray(data?.sessions)) throw new Error();
       setSessions(data.sessions);
+      setCanOpenWindow(data.canOpenWindow !== false);
       setLoaded(true);
       setLoadFailed(false);
     } catch {
@@ -83,7 +89,7 @@ export default function EngineSessionsPanel() {
       const res = await fetch("/api/engines/sessions", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok) setError((await res.json().catch(() => ({}))).error || "Request failed");
     } catch {
-      setError("Could not reach PrismGEO. Check that it is still running, then try again.");
+      setError(NOT_RUNNING);
     } finally {
       setPending(null);
       setTimeout(load, 600);
@@ -96,11 +102,18 @@ export default function EngineSessionsPanel() {
     <Card>
       <CardHeader
         title="Signed-in sessions"
-        description="Connect opens a browser window on this computer. Sign in with your own account, wait for “Signed in” here, then close the window. Add more accounts per engine to compare buyer personas or markets; audits use the first account with a valid session and skip ones that expired. A session counts only when PrismGEO finds the service's sign-in in it, and it is checked again before every audit. PrismGEO never sees your password."
+        description="Connect opens a browser window on the computer running PrismGEO. Sign in with your own account, wait for “Signed in” here, then close the window. Add more accounts per engine to compare buyer personas or markets; audits use the first account with a valid session and skip ones that expired. A session counts only when PrismGEO finds the service's sign-in in it, and it is checked again before every audit. PrismGEO never sees your password."
       />
       {error && (
         <div className="px-5 pt-4">
           <Notice tone="danger">{error}</Notice>
+        </div>
+      )}
+      {loaded && !canOpenWindow && (
+        <div className="px-5 pt-4">
+          <Notice tone="warning">
+            This server has no screen to open a sign-in window on (a headless server or Docker), so accounts cannot be connected here. Engines run logged out and Copilot stays off.
+          </Notice>
         </div>
       )}
       {loadFailed && (
@@ -119,6 +132,14 @@ export default function EngineSessionsPanel() {
       )}
       <ul className="grid gap-3 p-5 lg:grid-cols-2">
         {!loaded && !loadFailed && [0, 1, 2, 3].map((i) => <li key={i} className="skeleton h-[96px] rounded-xl" aria-hidden="true" />)}
+        {loaded && (
+          <li className="rounded-xl border border-dashed border-zinc-200 p-3.5 lg:col-span-2">
+            <div className="text-base font-medium text-zinc-900">{ENGINES.google_ai_mode.label}</div>
+            <p className="mt-0.5 text-sm text-zinc-500">
+              No account to connect: Google blocks automated browsers in AI Mode, so it is answered through a SerpApi key, the DataForSEO data provider or an Apify token (Settings → Engines &amp; access → keys).
+            </p>
+          </li>
+        )}
         {engines.map((engine) => {
           const info = ENGINE_INFO[engine] || { name: engine, benefit: "" };
           const accounts = sessions.filter((s) => s.engine === engine);
@@ -131,7 +152,7 @@ export default function EngineSessionsPanel() {
                   <p className="mt-0.5 text-sm text-zinc-500">{info.benefit}</p>
                 </div>
                 {!hasSaved && (
-                  <Button size="sm" variant="secondary" onClick={() => act("POST", { engine })} disabled={pending !== null} aria-label={`Connect ${info.name}`}>
+                  <Button size="sm" variant="secondary" onClick={() => act("POST", { engine })} disabled={pending !== null || !canOpenWindow} aria-label={`Connect ${info.name}`}>
                     {pending === `${engine}@default` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogIn className="h-3.5 w-3.5" />} Connect
                   </Button>
                 )}
@@ -152,7 +173,7 @@ export default function EngineSessionsPanel() {
                             <span className="truncate text-sm font-medium text-zinc-800">{name}</span>
                             {s.connecting && !s.signedInDetected && <Badge tone="info">Waiting for sign-in</Badge>}
                             {badge && <Badge tone={badge.tone}>{s.connecting && s.signedInDetected ? "Signed in" : badge.label}</Badge>}
-                            {s.active && <Badge tone="accent">Used in audits</Badge>}
+                            {s.active && (enabled?.[s.engine] === false ? <Badge tone="outline">Engine switched off</Badge> : <Badge tone="accent">Used in audits</Badge>)}
                           </div>
                           {s.connecting ? (
                             <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent-600" aria-hidden />
@@ -163,10 +184,14 @@ export default function EngineSessionsPanel() {
                                   {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />} Check
                                 </Button>
                               )}
-                              <Button size="sm" variant={s.state === "signed_in" ? "ghost" : "primary"} onClick={() => act("POST", body)} disabled={busy} aria-label={`Sign in to ${info.name} ${name}`}>
+                              <Button size="sm" variant={s.state === "signed_in" ? "ghost" : "primary"} onClick={() => act("POST", body)} disabled={busy || !canOpenWindow} aria-label={`Sign in to ${info.name} ${name}`}>
                                 <RefreshCw className="h-3.5 w-3.5" /> {s.state === "signed_in" ? "Reconnect" : "Sign in"}
                               </Button>
-                              <Button size="sm" variant="ghost" onClick={() => act("DELETE", body)} disabled={busy} aria-label={`Forget ${info.name} ${name}`}>
+                              <Button size="sm" variant="ghost" onClick={() => {
+                                  if (window.confirm(`Forget ${name} for ${info.name}? The saved sign-in is deleted from this computer; you will need to sign in again to use it.`)) act("DELETE", body);
+                                }}
+                                disabled={busy}
+                                aria-label={`Forget ${info.name} ${name}`}>
                                 <LogOut className="h-3.5 w-3.5" /> Forget
                               </Button>
                             </div>
@@ -178,10 +203,12 @@ export default function EngineSessionsPanel() {
                               ? "Signed in. Close the sign-in window to save the session."
                               : "A sign-in window opened on the computer running PrismGEO. Sign in there; this says “Signed in” when it worked."
                             : s.state === "signed_in"
-                              ? `Checked ${new Date(s.verifiedAt || s.connectedAt || Date.now()).toLocaleString()}${s.sessionExpiresAt ? ` · valid until ${new Date(s.sessionExpiresAt).toLocaleDateString()}` : ""}`
+                              ? `Checked ${formatLocal(s.verifiedAt || s.connectedAt || new Date().toISOString())}${s.sessionExpiresAt ? ` · valid until ${new Date(s.sessionExpiresAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` : ""}`
                               : s.state === "checking"
                                 ? "Checking the saved session…"
-                                : s.lastError || "No signed-in session was found. Sign in again before closing the window."}
+                                : s.state === "expired"
+                                  ? s.lastError || "The saved sign-in expired. Click Sign in to renew it."
+                                  : s.lastError || "No signed-in session was found. Sign in again before closing the window."}
                         </p>
                       </li>
                     );

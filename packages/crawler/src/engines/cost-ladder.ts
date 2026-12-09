@@ -52,24 +52,48 @@ const EMPTY_KEY = "paid_route_empty";
 export const EMPTY_RECHECK_MS = 6 * 3_600_000;
 type EmptyMark = { at: string; reason: string };
 
-export function paidRouteEmpty(kind: RouteKind, now = new Date()): (EmptyMark & { until: string }) | null {
-  const mark = getSettings<Partial<Record<RouteKind, EmptyMark>>>(EMPTY_KEY, {})[kind];
-  if (!mark) return null;
-  const until = new Date(Date.parse(mark.at) + EMPTY_RECHECK_MS);
-  return until > now ? { ...mark, until: until.toISOString() } : null;
+/**
+ * The empty mark of one saved login (`id`, its last characters) or, without `id`, of the whole route:
+ * empty only when every saved login of that kind is. A mark without a login (older versions) covers all.
+ */
+export function paidRouteEmpty(kind: RouteKind, now = new Date(), id?: string): (EmptyMark & { until: string }) | null {
+  const marks = getSettings<Record<string, EmptyMark>>(EMPTY_KEY, {});
+  const live = (mark: EmptyMark | undefined) => {
+    if (!mark) return null;
+    const until = new Date(Date.parse(mark.at) + EMPTY_RECHECK_MS);
+    return until > now ? { ...mark, until: until.toISOString() } : null;
+  };
+  const whole = live(marks[kind]);
+  if (whole) return whole;
+  if (id) return live(marks[`${kind}:${id}`]);
+  // Saved logins decide; with none saved (keys passed in directly), the logins that have marks
+  const saved = savedLogins(kind);
+  const ids = saved.length ? saved : Object.keys(marks).filter((n) => n.startsWith(`${kind}:`)).map((n) => n.slice(kind.length + 1));
+  if (ids.length === 0) return null;
+  const each = ids.map((i) => live(marks[`${kind}:${i}`]));
+  if (each.some((m) => !m)) return null;
+  return each.sort((a, b) => a!.until.localeCompare(b!.until))[0];
 }
 
-export function markPaidRouteEmpty(kind: RouteKind, reason: string, now = new Date()): void {
-  const marks = getSettings<Partial<Record<RouteKind, EmptyMark>>>(EMPTY_KEY, {});
+/** The saved logins of a route kind, as the ids empty marks use (last 8 characters). */
+function savedLogins(kind: RouteKind): string[] {
+  const raw = getSettings<Record<string, string>>("byok_api_keys", {})[kind];
+  return [...new Set(String(raw ?? "").split(/[\s,;]+/).filter(Boolean))].map((c) => c.slice(-8));
+}
+
+export function markPaidRouteEmpty(kind: RouteKind, reason: string, now = new Date(), id?: string): void {
+  const marks = getSettings<Record<string, EmptyMark>>(EMPTY_KEY, {});
   // Parallel workers refused within the same pause keep the first time, so the pause is not stretched
-  if (paidRouteEmpty(kind, now)) return;
-  setSettings(EMPTY_KEY, { ...marks, [kind]: { at: now.toISOString(), reason } });
+  if (paidRouteEmpty(kind, now, id)) return;
+  setSettings(EMPTY_KEY, { ...marks, [id ? `${kind}:${id}` : kind]: { at: now.toISOString(), reason } });
 }
 
-export function clearPaidRouteEmpty(kind: RouteKind): void {
-  const marks = getSettings<Partial<Record<RouteKind, EmptyMark>>>(EMPTY_KEY, {});
-  if (!marks[kind]) return;
-  delete marks[kind];
+export function clearPaidRouteEmpty(kind: RouteKind, id?: string): void {
+  const marks = getSettings<Record<string, EmptyMark>>(EMPTY_KEY, {});
+  // Without a login: the route and every login of it (a top-up, a new login saved)
+  const names = id ? [kind, `${kind}:${id}`] : Object.keys(marks).filter((n) => n === kind || n.startsWith(`${kind}:`));
+  if (!names.some((n) => marks[n])) return;
+  for (const n of names) delete marks[n];
   setSettings(EMPTY_KEY, marks);
 }
 
@@ -95,10 +119,10 @@ export function paidRoomTodayUsd(now = new Date()): number {
  * Admits one paid call of `kind` against today's cap, or throws PaidBudgetError. Returns a release
  * function to call once the call has finished (its real cost is then in the database, or it failed).
  */
-export function admitPaidCall(kind: RouteKind, now = new Date()): () => void {
+export function admitPaidCall(kind: RouteKind, now = new Date(), id?: string): () => void {
   const est = ESTIMATED_COST_USD[kind] ?? 0;
   if (ROUTE_TIER[kind] !== "paid") return () => {};
-  const empty = paidRouteEmpty(kind, now);
+  const empty = paidRouteEmpty(kind, now, id);
   if (empty) throw new PaidBudgetError(`${empty.reason} (checked again after ${empty.until.slice(11, 16)} UTC)`);
   const limit = paidDailyLimitUsd();
   if (limit <= 0) throw new PaidBudgetError("Paid answers are switched off (Settings → Schedule → paid answers per day is $0)");

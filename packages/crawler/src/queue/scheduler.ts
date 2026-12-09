@@ -121,7 +121,7 @@ interface ScheduleState {
 export const FOLLOW_UP_GAP_MS = 2 * 60 * 60_000;
 export const FOLLOW_UPS_PER_DAY = 4;
 
-/** Engines whose runs in a batch were refused or skipped because of blocks. */
+/** Engines whose runs in a batch were refused, skipped because of blocks, or held back by their limits. */
 function blockedEnginesOf(batchId: string): string[] {
   const row = getRawDb().prepare("SELECT errors_json FROM crawl_batches WHERE id = ?").get(batchId) as { errors_json: string } | undefined;
   let errors: Array<{ engine: string; kind: string }> = [];
@@ -130,7 +130,11 @@ function blockedEnginesOf(batchId: string): string[] {
   } catch {
     errors = [];
   }
-  return [...new Set(errors.filter((e) => e.kind === "blocked" || e.kind === "skipped_after_blocks").map((e) => e.engine))];
+  // Also engines held back by their limits: the day's slice often starts while yesterday's uses still
+  // fill the rolling 24-hour free budget (and the key routes are spent), so the engine got nothing;
+  // a later follow-up asks again as that window frees up
+  const retry = new Set(["blocked", "skipped_after_blocks", "budget_reached", "api_budget_reached"]);
+  return [...new Set(errors.filter((e) => retry.has(e.kind)).map((e) => e.engine))];
 }
 
 function updateState(fn: (s: ScheduleState) => ScheduleState): void {

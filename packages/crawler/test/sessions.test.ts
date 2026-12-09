@@ -10,6 +10,7 @@ process.env.PRISMGEO_DB_PATH = path.join(tmp, "data", "test.db");
 
 const { sessionFromCookies, verifyProfile, isProfileConnected, getProfileStatuses, profileDir, activeAccount, activeAccountLabel, listAccounts, accountIdFrom } = await import("../src/engines/profiles");
 const { chromium } = await import("playwright");
+const { getChromiumExecutablePath } = await import("../src/stealth/fingerprint");
 
 const now = Date.parse("2026-10-30T00:00:00Z");
 const future = now / 1000 + 86_400 * 30;
@@ -40,7 +41,9 @@ test("a session counts only with the service's own sign-in cookie, unexpired", (
 async function profileWith(engine: "google_aio" | "gemini", cookies: Array<{ name: string; domain: string; expires: number }>, account = "default", label?: string) {
   const dir = profileDir(engine, account);
   fs.mkdirSync(dir, { recursive: true });
-  const ctx = await chromium.launchPersistentContext(dir, { headless: true });
+  // The same browser the app checks profiles with: Chrome and Playwright's Chromium encrypt cookies
+  // with different keychain keys, so a profile written by one cannot be read by the other
+  const ctx = await chromium.launchPersistentContext(dir, { headless: true, executablePath: getChromiumExecutablePath() });
   await ctx.addCookies(cookies.map((c) => ({ ...c, value: "test", path: "/", secure: true, sameSite: "Lax" as const })));
   await ctx.close();
   // A marker as written by older versions (before sign-in was verified)

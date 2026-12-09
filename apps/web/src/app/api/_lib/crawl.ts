@@ -158,6 +158,11 @@ export function startCrawl(
       return;
     }
     console.error("[crawl] batch", batchId, "failed:", err);
+    // Anything thrown before the orchestrator took over (no active questions, a missing client) closes
+    // the row with its real reason instead of leaving it "running" until it is closed as interrupted
+    sqlite
+      .prepare("UPDATE crawl_batches SET status = 'failed', current_prompt = ?, finished_at = ? WHERE id = ? AND status = 'running' AND COALESCE(owner, '') = ''")
+      .run(`Not run: ${err instanceof Error ? err.message : String(err)}`.slice(0, 500), new Date().toISOString(), batchId);
   });
 
   return {

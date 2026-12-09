@@ -14,7 +14,8 @@ export const LIMITS = {
   promptMax: 500,
   prompts: 200,
   label: 40,
-  apiKey: 300,
+  // One service's saved keys, one per line (several free accounts can be pooled)
+  apiKey: 3000,
   proxyUrl: 2000,
 } as const;
 

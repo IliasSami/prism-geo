@@ -9,7 +9,9 @@ import CompetitorsPanel from "@/components/CompetitorsPanel";
 import { Badge, Button, Card, CardHeader, Field, LinkButton, Notice, PageHeader, buttonClass, cn, inputClass, textareaClass } from "@/components/ui";
 import { Tabs, TabPanel, type TabItem } from "@/components/settings/Tabs";
 import { SaveBar, Toast, type ToastState } from "@/components/settings/Feedback";
-import { ApiKeyField } from "@/components/settings/ApiKeyField";
+import { ApiKeyField, type KeyStatus } from "@/components/settings/ApiKeyField";
+import { AccessOverview } from "@/components/settings/AccessOverview";
+import EngineSessionsPanel from "@/components/EngineSessionsPanel";
 import { LogViewer } from "@/components/settings/LogViewer";
 import { CaptureExtensionPanel } from "@/components/settings/CaptureExtensionPanel";
 import { SearchLocationStatus } from "@/components/settings/SearchLocationStatus";
@@ -170,6 +172,15 @@ function Settings() {
   const [activeBrandId, setActiveBrandId] = useState("");
   const [dbPath, setDbPath] = useState("");
   const [savedKeys, setSavedKeys] = useState<Record<string, boolean>>({});
+  // Each saved key's state (works, used up, refused; plan and what is left). undefined = being checked
+  const [keyStatus, setKeyStatus] = useState<Record<string, KeyStatus[]> | undefined>(undefined);
+  const loadKeyStatus = useCallback(() => {
+    setKeyStatus(undefined);
+    readJson("/api/settings/keys")
+      .then((d) => setKeyStatus(d.keys || {}))
+      .catch(() => setKeyStatus({}));
+  }, []);
+  useEffect(() => loadKeyStatus(), [loadKeyStatus]);
 
   const [initial, setInitial] = useState<Snapshot>(EMPTY);
   const [draft, setDraft] = useState<Snapshot>(EMPTY);
@@ -306,6 +317,7 @@ function Settings() {
         throw new Error("Settings were saved, but could not be read back. Reload the page before editing again.");
       });
       setSavedKeys(fresh.hasRawByok || {});
+      if (JSON.stringify(draft.byok) !== JSON.stringify(initial.byok)) loadKeyStatus();
       const next = { ...draft, byok: { ...EMPTY.byok, ...(fresh.byok || {}) }, crawler: { ...EMPTY.crawler, ...(fresh.crawler || {}) } };
       setInitial(next);
       setDraft(next);
@@ -489,6 +501,18 @@ function Settings() {
           </TabPanel>
 
           <TabPanel id="engines" active={tab}>
+            <AccessOverview
+              enabled={initial.engines}
+              mode={String(initial.engines.mode ?? "hybrid")}
+              saved={initial.byok}
+              keyStatus={keyStatus}
+              paidCapUsd={initial.crawler.paidDailyLimitUsd ?? 0.5}
+            />
+
+            <div id="sessions">
+              <EngineSessionsPanel enabled={initial.engines} />
+            </div>
+
             <Card>
               <CardHeader
                 title="Engines in audits"
@@ -563,17 +587,6 @@ function Settings() {
               </fieldset>
             </Card>
 
-            <Card>
-              <div className="flex flex-wrap items-center justify-between gap-3 px-5 py-4">
-                <div>
-                  <h2 className="text-md font-semibold text-zinc-900">Signed-in sessions</h2>
-                  <p className="mt-0.5 text-sm text-zinc-500">Connect your own engine accounts on the Engines page, next to each engine&apos;s status.</p>
-                </div>
-                <Link href="/engines#sessions" className={buttonClass("secondary", "sm")}>
-                  Open Engines <ArrowRight className="h-4 w-4" aria-hidden />
-                </Link>
-              </div>
-            </Card>
 
             <CaptureExtensionPanel />
 
@@ -718,10 +731,12 @@ function Settings() {
                         </a>
                       </>
                     }
-                    hint="Paste as login:password. The API password is not your account password; it is shown on the API access page."
+                    hint="Paste as login:password. The API password is not your account password; it is shown on the API access page. Several logins can be added: when one balance is empty, the next one answers."
+                    validate={(k) => (/^[^:\s]+:\S+$/.test(k) ? null : "Enter the API login and password as login:password.")}
                     placeholder="you@company.com:api-password"
                     value={byok.dataforseo}
-                    saved={Boolean(savedKeys.dataforseo)}
+                    saved={initial.byok.dataforseo}
+                    statuses={keyStatus === undefined ? undefined : (keyStatus.dataforseo ?? [])}
                     onChange={(v) => set("byok", { dataforseo: v })}
                   />
                 </div>
@@ -748,7 +763,8 @@ function Settings() {
                   hint="Returns the sources and web searches behind each answer."
                   placeholder="AIza…"
                   value={byok.gemini}
-                  saved={Boolean(savedKeys.gemini)}
+                  saved={initial.byok.gemini}
+                    statuses={keyStatus === undefined ? undefined : (keyStatus.gemini ?? [])}
                   onChange={(v) => set("byok", { gemini: v })}
                 />
                 <ApiKeyField
@@ -762,10 +778,11 @@ function Settings() {
                       </a>
                     </>
                   }
-                  hint="Reads AI Overviews and AI Mode without Google's &quot;unusual traffic&quot; blocks. The free plan covers 250 searches a month. Several keys pool their plans: separate them with commas."
+                  hint="Reads AI Overviews and AI Mode without Google's &quot;unusual traffic&quot; blocks. The free plan covers 250 searches a month and renews on the day the account was opened. Add several keys to pool their plans: each is spread up to its own renewal date, the one renewing soonest is used first, and one small reserve is kept for checks."
                   placeholder="SerpApi private key"
                   value={byok.serpapi}
-                  saved={Boolean(savedKeys.serpapi)}
+                  saved={initial.byok.serpapi}
+                    statuses={keyStatus === undefined ? undefined : (keyStatus.serpapi ?? [])}
                   onChange={(v) => set("byok", { serpapi: v })}
                 />
                 <ApiKeyField
@@ -782,7 +799,8 @@ function Settings() {
                   hint="Uses Apify's own AI Mode actor. About $0.002–0.005 per answer on Apify's paid plans; its free plan charges $0.20 per answer, so SerpApi is used first when both are saved."
                   placeholder="apify_api_…"
                   value={byok.apify}
-                  saved={Boolean(savedKeys.apify)}
+                  saved={initial.byok.apify}
+                    statuses={keyStatus === undefined ? undefined : (keyStatus.apify ?? [])}
                   onChange={(v) => set("byok", { apify: v })}
                 />
                 <ApiKeyField
@@ -798,7 +816,8 @@ function Settings() {
                   }
                   placeholder="sk-…"
                   value={byok.openai}
-                  saved={Boolean(savedKeys.openai)}
+                  saved={initial.byok.openai}
+                    statuses={keyStatus === undefined ? undefined : (keyStatus.openai ?? [])}
                   onChange={(v) => set("byok", { openai: v })}
                 />
                 <ApiKeyField
@@ -814,14 +833,15 @@ function Settings() {
                   }
                   placeholder="pplx-…"
                   value={byok.perplexity}
-                  saved={Boolean(savedKeys.perplexity)}
+                  saved={initial.byok.perplexity}
+                    statuses={keyStatus === undefined ? undefined : (keyStatus.perplexity ?? [])}
                   onChange={(v) => set("byok", { perplexity: v })}
                 />
               </div>
               {draft.engines.mode === "stealth" && Object.values(savedKeys).some(Boolean) && (
                 <div className="px-5 pb-5">
                   <Notice tone="warning" title="Saved keys are not used in free browser mode">
-                    Switch to &quot;Browser, then key if blocked&quot; so blocked engines fall back to your keys or data provider.
+                    Switch to &quot;Free first, then keys&quot; so blocked engines fall back to your keys or data provider.
                   </Notice>
                 </div>
               )}
@@ -904,7 +924,16 @@ function Settings() {
                     onChange={(e) => set("crawler", { scheduleHour: Number(e.target.value) })}
                   />
                 </Field>
-                <Field label="Use the SerpApi plan by day" htmlFor="serpapi-by" hint="0 = spread over the month; 1–28 = use it up by that day, e.g. before a monthly report">
+              </div>
+            </Card>
+
+            <Card>
+              <CardHeader
+                title="Spending"
+                description="Applies to every audit: Run audit, the daily schedule and the autopilot. Free routes are always used first."
+              />
+              <div className="grid grid-cols-1 gap-4 p-5 sm:grid-cols-2">
+                <Field label="Use up SerpApi's searches by day" htmlFor="serpapi-by" hint="0 = spread each key's searches up to its own renewal date; 1–28 = use them up by that day of the month, e.g. before a monthly report">
                   <input
                     id="serpapi-by"
                     type="number"

@@ -1,6 +1,6 @@
 import { ENGINE_IDS, ENGINES } from "@prismgeo/core";
 import { getRawDb, getSettings, setSettings, nowIso } from "@prismgeo/db";
-import { CrawlerOrchestrator, BatchRunningError, type EngineName } from "./crawler-orchestrator";
+import { CrawlerOrchestrator, BatchRunningError, closeStaleBatches, type EngineName } from "./crawler-orchestrator";
 import { rollingAuditRunning, unansweredPromptIdsByEngine } from "./scheduler";
 import { getCalibration } from "./calibrate";
 import { openActionFor } from "./action-requests";
@@ -65,6 +65,11 @@ const SETUP_BLOCKER = /needs a signed-in Microsoft account|needs a SerpApi key/;
 export const getAutopilotState = (): AutopilotState =>
   getSettings<AutopilotState>(STATE, { status: "off", checkedAt: null, brandId: null, lastBatchId: null, engines: [], detail: "" });
 
+/** True when the engine stored an answer after `at` (ms): a later success lifts a "not accepted" pause. */
+function answeredSince(engine: string, at: number): boolean {
+  return Boolean(getRawDb().prepare("SELECT 1 FROM prompt_runs WHERE engine = ? AND created_at > ? LIMIT 1").get(engine, new Date(at).toISOString()));
+}
+
 /** The time of the engine's latest "page did not accept the question" failure, or null. */
 function lastNotAccepted(engine: string): number | null {
   const rows = getRawDb()
@@ -88,12 +93,14 @@ export function engineRoom(engine: EngineName, brandId: string, now = Date.now()
   const browserOnly = !route;
   const label = ENGINES[engine].label;
   if (engine === "copilot" && !isProfileConnected("copilot")) return { room: 0, waiting: `${label} needs a signed-in Microsoft account` };
-  if (engine === "google_ai_mode" && !route) return { room: 0, waiting: `${label} needs a SerpApi key or the data provider` };
-  if (openActionFor(engine, brandId)) return { room: 0, waiting: `${label} waits for you (see the bell)` };
+  if (engine === "google_ai_mode" && !route) return { room: 0, waiting: `${label} needs a SerpApi key, an Apify token or the DataForSEO data provider` };
+  // Only a human check holds the engine (as in the audit itself): an expired sign-in notice does not,
+  // since the engine still answers logged out
+  if (openActionFor(engine, brandId)?.kind === "human_check") return { room: 0, waiting: `${label} waits for you (see the bell)` };
   const pause = pausedUntil(engine);
-  if (pause && Date.parse(pause) > now) return { room: 0, waiting: `${label} got no answer in the last step; tried again after ${pause.slice(11, 16)} UTC` };
+  if (pause && Date.parse(pause) > now) return { room: 0, waiting: `${label} got no answer in the last step; will try again after ${pause.slice(11, 16)} UTC` };
   const refused = lastNotAccepted(engine);
-  if (refused && now - refused < NOT_ACCEPTED_PAUSE_MS) return { room: 0, waiting: `${label}'s page did not accept questions recently; tried again after ${new Date(refused + NOT_ACCEPTED_PAUSE_MS).toISOString().slice(11, 16)} UTC` };
+  if (refused && now - refused < NOT_ACCEPTED_PAUSE_MS && !answeredSince(engine, refused)) return { room: 0, waiting: `${label}'s page did not accept questions recently; will try again after ${new Date(refused + NOT_ACCEPTED_PAUSE_MS).toISOString().slice(11, 16)} UTC` };
 
   // Cost ladder (cost-ladder.ts): the free browser first, within its safe daily budget; then the key
   // routes, cheapest first: SerpApi's free daily share, then paid answers within today's paid cap.
@@ -153,7 +160,9 @@ export async function runAutopilot(now = Date.now()): Promise<void> {
   lastCheck = now;
   const db = getRawDb();
   // One crawl at a time on this computer (audits, the rolling schedule, calibration): engines share
-  // its address and its saved profiles
+  // its address and its saved profiles. A row left "running" by a process that died is closed first,
+  // or it would hold the autopilot until something else happened to close it
+  closeStaleBatches();
   if ((db.prepare("SELECT COUNT(*) AS n FROM crawl_batches WHERE status = 'running'").get() as { n: number }).n > 0) return;
   if (rollingAuditRunning() || getCalibration()?.status === "running") return;
 

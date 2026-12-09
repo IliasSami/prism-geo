@@ -51,7 +51,7 @@ export function ScaleNote({ scale }: { scale: number }) {
  * Renders nothing when every engine that ran is working (healthy engines live on Engines).
  */
 export function EngineIssues({ views }: { views: EngineView[] }) {
-  const trouble = views.filter((v) => v.enabled && v.state !== "working" && v.attempted > 0);
+  const trouble = views.filter((v) => v.enabled && v.state !== "working" && v.state !== "waiting" && v.attempted > 0);
   if (trouble.length === 0) return null;
   return (
     <Notice
@@ -82,10 +82,11 @@ export function EngineIssues({ views }: { views: EngineView[] }) {
 export function LastAuditFailed({ latest }: { latest: LatestAudit | null }) {
   if (!latest || latest.captured > 0) return null;
   const r = latest.outcome.reason;
+  const held = latest.outcome.tone !== "danger";
   return (
     <Notice
-      tone="danger"
-      title={`Your last audit (${formatWhen(latest.at)}) got no answers`}
+      tone={held ? "warning" : "danger"}
+      title={held ? `Your last audit (${formatWhen(latest.at)}) was held back for today's allowances` : `Your last audit (${formatWhen(latest.at)}) got no answers`}
       action={
         <Link href="/engines" className={buttonClass("secondary", "sm")}>
           See why <ArrowRight className="h-4 w-4" aria-hidden />

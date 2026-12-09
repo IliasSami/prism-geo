@@ -15,15 +15,15 @@ export interface EngineInfo {
     browser: boolean;
     /** A saved signed-in session is possible (and, for Copilot, required). */
     signIn: "optional" | "required" | "none";
-    /** Paid or keyed routes, in preference order. */
+    /** Keyed routes in the order audits try them (cheapest first; see crawler cost-ladder.ts and apiRoutesFor). */
     keyed: Array<"dataforseo" | "serpapi" | "apify" | "openai" | "gemini" | "perplexity">;
   };
 }
 
 export const ENGINES: Record<EngineId, EngineInfo> = {
-  google_ai_mode: { id: "google_ai_mode", label: "Google AI Mode", routes: { browser: false, signIn: "none", keyed: ["dataforseo", "serpapi", "apify"] } },
-  google_aio: { id: "google_aio", label: "Google AI Overviews", routes: { browser: true, signIn: "optional", keyed: ["dataforseo", "serpapi"] } },
-  gemini: { id: "gemini", label: "Gemini", routes: { browser: true, signIn: "optional", keyed: ["dataforseo", "gemini"] } },
+  google_ai_mode: { id: "google_ai_mode", label: "Google AI Mode", routes: { browser: false, signIn: "none", keyed: ["serpapi", "dataforseo", "apify"] } },
+  google_aio: { id: "google_aio", label: "Google AI Overviews", routes: { browser: true, signIn: "optional", keyed: ["serpapi", "dataforseo"] } },
+  gemini: { id: "gemini", label: "Gemini", routes: { browser: true, signIn: "optional", keyed: ["gemini", "dataforseo"] } },
   chatgpt: { id: "chatgpt", label: "ChatGPT", routes: { browser: true, signIn: "optional", keyed: ["dataforseo", "openai"] } },
   perplexity: { id: "perplexity", label: "Perplexity", routes: { browser: true, signIn: "optional", keyed: ["perplexity", "dataforseo"] } },
   copilot: { id: "copilot", label: "Copilot", routes: { browser: true, signIn: "required", keyed: [] } },

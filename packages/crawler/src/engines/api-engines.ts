@@ -1,5 +1,5 @@
 import { EngineBlockedError, assertRealAnswer, cleanCitationUrl, type EngineAnswer } from "./browser-session";
-import { ApiBudgetError, spendSerpApi } from "./serpapi-quota";
+import { ApiBudgetError, noteSerpApiAccountError, serpApiKeys, spendSerpApi } from "./serpapi-quota";
 import { ESTIMATED_COST_USD, PaidBudgetError, ROUTE_TIER, admitPaidCall, clearPaidRouteEmpty, markPaidRouteEmpty } from "./cost-ladder";
 import { NoAiOverviewError } from "./google-aio";
 import { ProviderAccountError, markdownToText, organicFrom, runDataForSeo, type DataForSeoOptions } from "./dataforseo";
@@ -40,26 +40,28 @@ export type ApiRoute =
  * The browser on this computer (free) is tried before any of these by the orchestrator in hybrid mode.
  */
 export function apiRoutesFor(engine: string, keys: ApiKeys): ApiRoute[] {
-  const dfs = keys.dataforseo?.trim() || "";
-  const own = (kind: "gemini" | "openai" | "perplexity" | "serpapi" | "apify") => {
-    const key = keys[kind]?.trim() || "";
-    return key ? ({ kind, key } as const) : null;
+  // Several keys may be saved per service (Settings → Keys): each becomes a route of its own, tried in
+  // the saved order, so a refused, rate-limited or empty one hands over to the next. SerpApi's keys
+  // stay one route, since its quota picks the key with room today (serpapi-quota.ts).
+  const own = (kind: "gemini" | "openai" | "perplexity" | "serpapi" | "apify"): ApiRoute[] => {
+    if (kind === "serpapi") return keys.serpapi?.trim() ? [{ kind, key: keys.serpapi.trim() }] : [];
+    return serpApiKeys(keys[kind]).map((key) => ({ kind, key }));
   };
-  const provider = dfs ? ({ kind: "dataforseo", credential: dfs } as const) : null;
-  const chain: (ApiRoute | null)[] =
+  const provider: ApiRoute[] = serpApiKeys(keys.dataforseo).map((credential) => ({ kind: "dataforseo", credential }));
+  const chain: ApiRoute[] =
     engine === "chatgpt"
-      ? [provider, own("openai")]
+      ? [...provider, ...own("openai")]
       : engine === "gemini"
-        ? [own("gemini"), provider]
+        ? [...own("gemini"), ...provider]
         : engine === "google_aio"
-          ? [own("serpapi"), provider]
+          ? [...own("serpapi"), ...provider]
           : // SerpApi's free plan, then DataForSEO; Apify last, as its free plan charges far more per AI Mode answer
             engine === "google_ai_mode"
-            ? [own("serpapi"), provider, own("apify")]
+            ? [...own("serpapi"), ...provider, ...own("apify")]
             : engine === "perplexity"
-              ? [own("perplexity"), provider]
+              ? [...own("perplexity"), ...provider]
               : [];
-  return chain.filter((r): r is ApiRoute => r !== null);
+  return chain;
 }
 
 /** The first (cheapest) key route for an engine, or null when none is saved. */
@@ -115,6 +117,9 @@ function routeLocation(engine: string, route: ApiRoute): "interface" | "model" |
   if (route.kind === "openai" || route.kind === "perplexity" || engine === "perplexity") return "model";
   return "interface";
 }
+
+/** Names one saved credential in records (its last 8 characters; never the whole credential). */
+export const credentialId = (credential: string) => credential.slice(-8);
 
 /** The API rejected the key or the account has no access; retrying cannot help. */
 export class ApiKeyRejectedError extends Error {}
@@ -244,9 +249,32 @@ function overviewText(blocks: any[]): string {
   return lines.join("\n").trim();
 }
 
+/**
+ * Runs one SerpApi search with a key from the pool (`keys` may hold several; the quota picks the one
+ * with room today). A key SerpApi refuses, or that has run out of searches or hit its hourly limit,
+ * is noted and the search goes to the next key; other errors are the question's real outcome.
+ */
+async function withSerpApiKey<T>(keys: string, purpose: DataForSeoOptions["serpApiPurpose"], run: (key: string) => Promise<T>): Promise<T> {
+  let last: unknown = null;
+  for (let i = 0; i < Math.max(1, serpApiKeys(keys).length); i++) {
+    const key = await spendSerpApi(keys, 1, purpose);
+    try {
+      return await run(key);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      const noted = noteSerpApiAccountError(key, msg);
+      if (!noted && !(err instanceof EngineBlockedError) && !(err instanceof ApiKeyRejectedError)) throw err;
+      last = err;
+    }
+  }
+  throw last;
+}
+
 async function serpApiOverview(query: string, keys: string, opts: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
-  // `keys` may hold several SerpApi keys; the quota picks the one with room today
-  const key = await spendSerpApi(keys, 1, opts.serpApiPurpose);
+  return withSerpApiKey(keys, opts.serpApiPurpose, (key) => serpApiOverviewWith(query, key, opts));
+}
+
+async function serpApiOverviewWith(query: string, key: string, opts: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
   const params = new URLSearchParams({ engine: "google", q: query, hl: (opts.language || "en").slice(0, 2), gl: countryCodeFor(opts.location) || "us", api_key: key });
   if (opts.place || opts.location) params.set("location", (opts.place || opts.location)!);
   if (opts.noCache) params.set("no_cache", "true");
@@ -281,7 +309,10 @@ interface SerpBlock {
   rows?: string[][];
 }
 async function serpApiAiMode(query: string, keys: string, opts: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
-  const key = await spendSerpApi(keys, 1, opts.serpApiPurpose);
+  return withSerpApiKey(keys, opts.serpApiPurpose, (key) => serpApiAiModeWith(query, key, opts));
+}
+
+async function serpApiAiModeWith(query: string, key: string, opts: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
   const params = new URLSearchParams({ engine: "google_ai_mode", q: query, api_key: key, hl: (opts.language || "en").slice(0, 2) });
   if (opts.place || opts.location) params.set("location", (opts.place || opts.location)!);
   const country = countryCodeFor(opts.location);
@@ -377,12 +408,12 @@ export async function apifyAiMode(query: string, token: string, opts: DataForSeo
 
 /** One answer through one key route. Paid routes are admitted against today's cap first. */
 async function runRoute(engine: ApiEngine, route: ApiRoute, query: string, providerOptions: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
-  const release = admitPaidCall(route.kind);
+  const release = admitPaidCall(route.kind, new Date(), route.kind === "dataforseo" ? credentialId(route.credential) : undefined);
   try {
     if (route.kind === "dataforseo") {
       try {
         const answer = await runDataForSeo(engine, query, route.credential, providerOptions);
-        clearPaidRouteEmpty("dataforseo");
+        clearPaidRouteEmpty("dataforseo", credentialId(route.credential));
         return answer;
       } catch (err) {
         // An empty balance or a reached cost limit is a spent allowance (top up, or the next route /
@@ -390,7 +421,7 @@ async function runRoute(engine: ApiEngine, route: ApiRoute, query: string, provi
         if (err instanceof ProviderAccountError) {
           if (/top up|balance|payment required|cost limit/i.test(err.message)) {
             const reason = "DataForSEO balance is empty or its cost limit is reached: top it up at app.dataforseo.com";
-            markPaidRouteEmpty("dataforseo", reason);
+            markPaidRouteEmpty("dataforseo", reason, new Date(), credentialId(route.credential));
             throw new PaidBudgetError(`${reason} (${err.message})`);
           }
           throw new ApiKeyRejectedError(err.message);
@@ -433,7 +464,8 @@ export async function runApiEngine(engine: ApiEngine, query: string, keys: ApiKe
   let route: ApiRoute = routes[0];
   let budgetErr: Error | null = null;
   let keyErr: Error | null = null;
-  for (const r of routes) {
+  let limitErr: Error | null = null;
+  for (const [i, r] of routes.entries()) {
     try {
       result = await runRoute(engine, r, query, providerOptions);
       route = r;
@@ -441,10 +473,13 @@ export async function runApiEngine(engine: ApiEngine, query: string, keys: ApiKe
     } catch (err) {
       if (err instanceof ApiBudgetError) budgetErr = err;
       else if (err instanceof ApiKeyRejectedError) keyErr = err;
+      // A key's rate limit or quota (429) is that key's allowance, not the question's outcome: the
+      // next saved key (or the next route) answers; with none left the engine is reported as limited
+      else if (err instanceof EngineBlockedError && i < routes.length - 1 && /\(429\)/.test(err.message)) limitErr = err;
       else throw err;
     }
   }
-  if (!result) throw budgetErr ?? keyErr ?? new ApiKeyRejectedError(`No usable API route for ${engine}`);
+  if (!result) throw budgetErr ?? limitErr ?? keyErr ?? new ApiKeyRejectedError(`No usable API route for ${engine}`);
   assertRealAnswer(result.responseText, `${engine}-${route.kind}`, query);
   // The country label follows the route that actually answered
   const country = routeLocation(engine, route) !== "unlocated" ? countryCodeFor(providerOptions.location) : null;
