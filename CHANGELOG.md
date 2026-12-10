@@ -2,6 +2,36 @@
 
 All notable changes to PrismGEO are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.0.0-beta.5 (2026-12-10)
+
+### New
+
+- **Cost ladder: free first, paid last.** In Hybrid mode every question goes to the cheapest route that can answer it now: the browser on this computer within its safe budgets, then free key allowances (SerpApi's free plan, a Gemini AI Studio key), then paid routes cheapest first (DataForSEO, OpenAI, a Perplexity key, Apify), at most **Settings → Schedule → Spending → Paid answers, at most per day** (default $0.50; 0 = never pay). Each answer records what it cost.
+- **Several keys per service.** Every key field in Settings → Engines & access is a list: add free accounts or extra logins one by one. Each key is its own route, tried in order; a refused, rate-limited or empty key hands over to the next.
+- **Pooled SerpApi plans.** Each SerpApi key's searches are spread up to that account's own renewal date (SerpApi renews each account on the day it was opened); the key renewing soonest is spent first so nothing lapses; one small reserve is kept for the whole pool. Optional **Use up SerpApi's searches by day** (1–28) spends them before a monthly report.
+- **Accounts and keys at a glance.** Settings → Engines & access opens with a table of every engine: the signed-in browser account in use, how many keys work, and the order an audit tries them. Each saved key shows its status: SerpApi plan, searches left, renewal date and today's share; DataForSEO balance; Gemini, OpenAI and Apify keys checked free of charge. The signed-in accounts panel is on the same tab.
+- **Several DataForSEO logins.** An empty balance on one login moves to the next; an empty balance is remembered for 6 hours, so audits stop sending questions that would be refused.
+
+### Fixed
+
+- Google AI Overviews and AI Mode use SerpApi before DataForSEO, so the paid balance goes to ChatGPT and Gemini.
+- An empty DataForSEO balance is a spent allowance ("top it up"), not a rejected key; in Hybrid mode the browser takes the engine back and the question is asked there.
+- Questions held back because today's allowances are used are shown as **waiting**, not as failed audits; engines left out of recent audits say when they last answered instead of "not run yet".
+- When every key route is spent, the reason names each of them (for example SerpApi's share for today and an empty DataForSEO balance), not only the last one tried.
+- A browser block followed by spent key routes is recorded as a block (counted, shown in engine health, followed up later the same day).
+- The daily schedule follows up engines held back by their limits instead of losing the day.
+- Gemini's "I seem to be encountering an error" reply is rejected instead of stored as an answer; Google's "[Highlight start]" markers are removed from stored answers.
+- ChatGPT's new chat markup (30 November) is read again; every question had been reported as not accepted.
+- The autopilot and calibration are no longer held by an audit left "running" by a process that stopped; the autopilot waits only for human checks, not for expired-sign-in notices.
+- The background service keeps its port after a restart.
+- Forgetting a signed-in account asks first; Connect is disabled on a server without a screen; wording for modes, keys and capture methods is the same on every page.
+
+### Maintenance
+
+- Dependencies updated (Next.js 15.5.29, React 19.3, Playwright 1.65.1); the Docker image uses Playwright 1.65.1.
+- `cross-spawn` is pinned to 7.1.1 or later (Windows command-injection advisories in the MCP SDK's dependency).
+- GitHub Actions moved to their current majors, all on Node 24.
+
 ## 1.0.0-beta.4 (2026-11-03)
 
 ### New

@@ -1,12 +1,12 @@
 {
   "name": "@prismgeo/db",
-  "version": "1.0.0-beta.4",
+  "version": "1.0.0-beta.5",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
   "types": "./src/index.ts",
   "devDependencies": {
-    "@types/node": "^24.3.0",
+    "@types/node": "^24.19.4",
     "typescript": "^5.9.2"
   }
 }

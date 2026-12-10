@@ -75,7 +75,12 @@ test("when SerpApi's free share for today is used, DataForSEO answers; with the 
     assert.equal(a.searchedFrom?.toUpperCase(), "US");
     assert.ok(urls.every((u) => u.includes("dataforseo")), "no SerpApi search was sent");
     setSettings("crawler_settings", { paidDailyLimitUsd: 0 });
-    await assert.rejects(runApiEngine("google_ai_mode", "q", { serpapi: "s1", dataforseo: "l:p" }, {}), ApiBudgetError);
+    // Both routes spent: the error names SerpApi's share as well as the paid limit, in the order tried
+    await assert.rejects(runApiEngine("google_ai_mode", "q", { serpapi: "s1", dataforseo: "l:p" }, {}), (err: Error) => {
+      assert.ok(err instanceof ApiBudgetError);
+      assert.match(err.message, /^\[SerpApi\] Today's share.* · /);
+      return true;
+    });
   } finally {
     globalThis.fetch = original;
     setSettings("crawler_settings", {});

@@ -44,7 +44,7 @@ CI runs the same steps on Node 22.13.0 and 24, plus `pnpm audit --prod --audit-l
 - Add tests next to the code you change (`packages/*/test`, `apps/web/test`, `node:test`).
 - API routes validate their input with a schema and answer errors as `{ "error": "..." }` with a message a user can act on; log internal details on the server instead of returning them.
 - Use fictional brands and domains in tests and examples (for example "Northwind Voice", `northwindvoice.ai`), never real companies.
-- Dependencies: keep `pnpm-lock.yaml` in sync (`pnpm install --frozen-lockfile` must pass). If you bump Playwright, update the image tag in the `Dockerfile` too; CI checks that they match.
+- Dependencies: keep `pnpm-lock.yaml` in sync (`pnpm install --frozen-lockfile` must pass). Playwright is bumped by hand, not by Dependabot: update `playwright` in `packages/crawler` and `apps/web` and the image tag in the `Dockerfile` together; CI checks that they match.
 
 ## Commits and branches
 
