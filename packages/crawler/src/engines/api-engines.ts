@@ -124,8 +124,16 @@ export const credentialId = (credential: string) => credential.slice(-8);
 /** The API rejected the key or the account has no access; retrying cannot help. */
 export class ApiKeyRejectedError extends Error {}
 
+/** The account behind a key has no credit left (402, or OpenAI's 429 "insufficient_quota"): a spent paid allowance. */
+export class ApiCreditError extends Error {}
+
+/** The setting that names each API's model, for the message when a provider retires one. */
+const MODEL_SETTING: Record<string, string> = { OpenAiApi: "PRISMGEO_OPENAI_MODEL", GeminiApi: "PRISMGEO_GEMINI_MODEL", PerplexityApi: "PRISMGEO_PERPLEXITY_MODEL" };
+
+const ROUTE_LABEL: Record<ApiRoute["kind"], string> = { dataforseo: "DataForSEO", openai: "The OpenAI", perplexity: "The Perplexity", gemini: "The Gemini", serpapi: "The SerpApi", apify: "The Apify" };
+
 const GEMINI_MODEL = process.env.PRISMGEO_GEMINI_MODEL || "gemini-flash-latest";
-const OPENAI_MODEL = process.env.PRISMGEO_OPENAI_MODEL || "gpt-5-mini";
+const OPENAI_MODEL = process.env.PRISMGEO_OPENAI_MODEL || "gpt-5.4-mini";
 const PERPLEXITY_MODEL = process.env.PRISMGEO_PERPLEXITY_MODEL || "sonar";
 
 async function postJson(tag: string, url: string, headers: Record<string, string>, body: unknown, timeoutMs = 120000, fetchImpl: typeof fetch = fetch): Promise<any> {
@@ -138,9 +146,17 @@ async function postJson(tag: string, url: string, headers: Record<string, string
   const text = await res.text();
   if (!res.ok) {
     const detail = text.slice(0, 300).replace(/\s+/g, " ");
+    // No credit is not a rate limit: waiting a minute cannot help, a top-up can
+    if (res.status === 402 || (res.status === 429 && /insufficient_quota|credit_balance_exhausted|no credits remaining|exceeded your current quota/i.test(text))) {
+      throw new ApiCreditError(`[${tag}] The account has no credit left (${res.status}): ${detail}`);
+    }
     if (res.status === 429) throw new EngineBlockedError(`[${tag}] API rate limit or quota reached (429): ${detail}`);
     if (res.status === 401 || res.status === 403) throw new ApiKeyRejectedError(`[${tag}] API key rejected (${res.status}): ${detail}`);
-    if (res.status === 402) throw new ApiKeyRejectedError(`[${tag}] The account has no credit left (402): ${detail}`);
+    // A retired or unknown model fails every question the same way: stop the route and name the setting
+    if ((res.status === 404 || res.status === 400) && /model_not_found|has been deprecated|model .* does not exist|is not found for API version|invalid model/i.test(text)) {
+      const setting = MODEL_SETTING[tag];
+      throw new ApiKeyRejectedError(`[${tag}] The model this route asks for is no longer offered (${res.status})${setting ? `: set a current one with ${setting} in .env and restart` : ""}. ${detail}`);
+    }
     throw new Error(`[${tag}] API error ${res.status}: ${detail}`);
   }
   return JSON.parse(text);
@@ -408,12 +424,13 @@ export async function apifyAiMode(query: string, token: string, opts: DataForSeo
 
 /** One answer through one key route. Paid routes are admitted against today's cap first. */
 async function runRoute(engine: ApiEngine, route: ApiRoute, query: string, providerOptions: DataForSeoOptions): Promise<Omit<EngineAnswer, "executionMs">> {
-  const release = admitPaidCall(route.kind, new Date(), route.kind === "dataforseo" ? credentialId(route.credential) : undefined);
+  const loginId = credentialId(route.kind === "dataforseo" ? route.credential : route.key);
+  const release = admitPaidCall(route.kind, new Date(), loginId);
   try {
     if (route.kind === "dataforseo") {
       try {
         const answer = await runDataForSeo(engine, query, route.credential, providerOptions);
-        clearPaidRouteEmpty("dataforseo", credentialId(route.credential));
+        clearPaidRouteEmpty("dataforseo", loginId);
         return answer;
       } catch (err) {
         // An empty balance or a reached cost limit is a spent allowance (top up, or the next route /
@@ -421,7 +438,7 @@ async function runRoute(engine: ApiEngine, route: ApiRoute, query: string, provi
         if (err instanceof ProviderAccountError) {
           if (/top up|balance|payment required|cost limit/i.test(err.message)) {
             const reason = "DataForSEO balance is empty or its cost limit is reached: top it up at app.dataforseo.com";
-            markPaidRouteEmpty("dataforseo", reason, new Date(), credentialId(route.credential));
+            markPaidRouteEmpty("dataforseo", reason, new Date(), loginId);
             throw new PaidBudgetError(`${reason} (${err.message})`);
           }
           throw new ApiKeyRejectedError(err.message);
@@ -429,7 +446,9 @@ async function runRoute(engine: ApiEngine, route: ApiRoute, query: string, provi
         throw err;
       }
     }
-    const result =
+    let result: Omit<EngineAnswer, "executionMs">;
+    try {
+      result =
       route.kind === "gemini"
         ? await geminiApi(query, route.key)
         : route.kind === "openai"
@@ -441,6 +460,18 @@ async function runRoute(engine: ApiEngine, route: ApiRoute, query: string, provi
                 ? await serpApiAiMode(query, route.key, providerOptions)
                 : await serpApiOverview(query, route.key, providerOptions)
               : await perplexityApi(query, route.key, providerOptions);
+    } catch (err) {
+      // Like an empty DataForSEO balance: remembered for a few hours so the next questions are not
+      // sent one by one into the same refusal; the next key, route or the browser answers meanwhile
+      if (err instanceof ApiCreditError && ROUTE_TIER[route.kind] === "paid") {
+        const reason = `${ROUTE_LABEL[route.kind]} account has no credit left: top it up (or remove its key to stop trying it)`;
+        markPaidRouteEmpty(route.kind, reason, new Date(), loginId);
+        throw new PaidBudgetError(`${reason} (${err.message})`);
+      }
+      if (err instanceof ApiCreditError) throw new ApiKeyRejectedError(err.message);
+      throw err;
+    }
+    if (ROUTE_TIER[route.kind] === "paid") clearPaidRouteEmpty(route.kind, loginId);
     // Paid routes that report no price are charged at a deliberately high estimate (cost-ladder.ts)
     return ROUTE_TIER[route.kind] === "paid" && !(Number(result.costUsd) > 0) ? { ...result, costUsd: ESTIMATED_COST_USD[route.kind], costEstimated: true } : result;
   } finally {

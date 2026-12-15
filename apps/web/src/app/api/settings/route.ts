@@ -151,8 +151,9 @@ export const POST = route("settings POST", async (request: Request) => {
       keys[provider] = list.join("\n");
     }
     writes.push(["byok_api_keys", keys]);
-    // A new DataForSEO login is tried at once, not after the empty-balance pause (cost-ladder.ts)
-    if (keys.dataforseo !== current.byok.dataforseo) writes.push(["paid_route_empty", {}]);
+    // A new or changed paid key (DataForSEO, OpenAI, Perplexity, Apify) is tried at once, not after
+    // the empty-balance pause (cost-ladder.ts)
+    if (["dataforseo", "openai", "perplexity", "apify"].some((k) => (keys as Record<string, unknown>)[k] !== (current.byok as Record<string, unknown>)[k])) writes.push(["paid_route_empty", {}]);
   }
 
   if (engines) writes.push(["engine_settings", { ...current.engines, ...engines }]);
