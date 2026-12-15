@@ -114,3 +114,11 @@ test("accented brand names match with or without accents and case, at the origin
   assert.ok(namesEntity("équipe délice avis", terms));
   assert.ok(!namesEntity("Équipe Délicesse avis", terms));
 });
+
+test("an ordinary verb as a domain stem is not a mention term (respond.io vs 'respond promptly')", () => {
+  const terms = entityTerms("respond.io", ["Respond.io"], "respond.io");
+  assert.ok(!terms.map((t) => t.toLowerCase()).includes("respond"));
+  const entity: TrackedEntity = { key: "c1", name: "respond.io", isTarget: false, terms };
+  assert.equal(detectMentions("A live-chat tool can help if you can respond promptly.", [entity], "best chat tools").mentions.length, 0);
+  assert.equal(detectMentions("Respond.io runs WhatsApp campaigns.", [entity], "best chat tools").mentions.length, 1);
+});

@@ -9,6 +9,7 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 - A paid key whose account has no credit (OpenAI's 429 "insufficient_quota", or a 402 from OpenAI, Perplexity or Apify) is a spent allowance ("top it up"), remembered for 6 hours like an empty DataForSEO balance, instead of an unexpected error sent for every question. An answer, or saving a changed key, clears it.
 - A model the provider has retired stops that route at once and names the setting to change (`PRISMGEO_OPENAI_MODEL`, `PRISMGEO_GEMINI_MODEL`, `PRISMGEO_PERPLEXITY_MODEL`). The default OpenAI model is now `gpt-5.4-mini` (`gpt-5-mini` was retired).
 - A "verify you are human" check is shown under the bell even when every key route behind the browser is refused too; a "429" in a key's reason no longer reads as a rate limit.
+- An ordinary word used as a competitor's domain name (for example "respond" from respond.io) no longer counts as a mention of that competitor; prose like "if you can respond promptly" was being counted. Use **Re-check past answers** to apply it to stored answers.
 
 ## 1.0.0-beta.5 (2026-12-10)
 
