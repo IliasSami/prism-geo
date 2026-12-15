@@ -170,3 +170,39 @@ test("several DataForSEO logins: an empty one hands over to the next; the route 
     setSettings("byok_api_keys", {});
   }
 });
+
+test("an OpenAI account with no credit is a spent allowance, remembered like DataForSEO; a retired model stops the route with the setting to change", async () => {
+  setSettings("crawler_settings", { paidDailyLimitUsd: 1 });
+  const original = globalThis.fetch;
+  const keys = { openai: "sk-test-0000000000000001" };
+  let calls = 0;
+  try {
+    globalThis.fetch = (async () => {
+      calls++;
+      return new Response(JSON.stringify({ error: { message: "You have no credits remaining.", type: "insufficient_quota", code: "credit_balance_exhausted" } }), { status: 429 });
+    }) as typeof fetch;
+    await assert.rejects(runApiEngine("chatgpt", "q", keys), (e: Error) => e instanceof PaidBudgetError && /no credit left/.test(e.message));
+    assert.equal(calls, 1);
+    await assert.rejects(runApiEngine("chatgpt", "q", keys), (e: Error) => e instanceof PaidBudgetError && /checked again after/.test(e.message));
+    assert.equal(calls, 1, "the second question is not sent");
+    assert.ok(paidRouteEmpty("openai", new Date(), "00000001"));
+
+    // A top-up: the next answer clears the mark
+    clearPaidRouteEmpty("openai");
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ output: [{ type: "message", content: [{ type: "output_text", text: LONG, annotations: [{ type: "url_citation", url: "https://talkly.com/blog", title: "Talkly" }] }] }] }))) as typeof fetch;
+    const a = await runApiEngine("chatgpt", "ai voice agents for shopify", keys);
+    assert.equal(a.captureMethod, "api");
+    assert.equal(paidRouteEmpty("openai", new Date(), "00000001"), null);
+
+    // A retired model fails every question alike: a key-level stop that names the setting, not an unexpected error
+    globalThis.fetch = (async () =>
+      new Response(JSON.stringify({ error: { message: "The model `gpt-5-mini` has been deprecated", type: "invalid_request_error", code: "model_not_found" } }), { status: 404 })) as typeof fetch;
+    await assert.rejects(runApiEngine("chatgpt", "q", keys), (e: Error) => e instanceof ApiKeyRejectedError && /PRISMGEO_OPENAI_MODEL/.test(e.message));
+  } finally {
+    globalThis.fetch = original;
+    clearPaidRouteEmpty("openai");
+    setSettings("crawler_settings", {});
+    setSettings("byok_api_keys", {});
+  }
+});

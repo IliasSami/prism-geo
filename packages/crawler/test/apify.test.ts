@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { apifyAiMode, apiRouteFor, apiRouteLabel, ApiKeyRejectedError, countryCodeFor, parseApifyAiMode } from "../src/engines/api-engines";
+import { apifyAiMode, apiRouteFor, apiRouteLabel, ApiKeyRejectedError, ApiCreditError, countryCodeFor, parseApifyAiMode } from "../src/engines/api-engines";
 
 // Shape of one item of apify/google-ai-mode-scraper, as its README documents it
 const item = {
@@ -56,11 +56,10 @@ test("the request runs Apify's own AI Mode actor with the token in a header", as
   assert.deepEqual(JSON.parse(String(seen!.init.body)), { queries: item.query, countryCode: "gb" });
 });
 
-test("a refused token or an empty balance stops the engine", async () => {
-  for (const status of [401, 402]) {
-    const fake = (async () => new Response("{}", { status })) as unknown as typeof fetch;
-    await assert.rejects(apifyAiMode("q", "t", {}, fake), ApiKeyRejectedError);
-  }
+test("a refused token stops the engine; an empty balance is a credit error (the route runner pauses it as spent)", async () => {
+  const fake = (status: number) => (async () => new Response("{}", { status })) as unknown as typeof fetch;
+  await assert.rejects(apifyAiMode("q", "t", {}, fake(401)), ApiKeyRejectedError);
+  await assert.rejects(apifyAiMode("q", "t", {}, fake(402)), ApiCreditError);
 });
 
 test("route order for Google AI Mode: SerpApi, then DataForSEO, then Apify; Apify is AI Mode only", () => {
