@@ -827,6 +827,8 @@ export class CrawlerOrchestrator {
           const afterPerson = justCleared;
           justCleared = null;
           let stillShown = false;
+          /** The browser's own reason when key routes' reasons were added to it: decides whether a person is needed. */
+          let browserReason: string | null = null;
           try {
             try {
               engineResult = await runEngine();
@@ -864,7 +866,10 @@ export class CrawlerOrchestrator {
                   // budget, shown in engine health, followed up by the scheduler), not as a budget wait
                   if (apiErr instanceof ApiBudgetError) {
                     viaApi = false;
-                    if (firstErr instanceof Error) firstErr.message = `${firstErr.message} (key routes for today are used too: ${(apiErr as Error).message})`;
+                    if (firstErr instanceof Error) {
+                      browserReason = firstErr.message;
+                      firstErr.message = `${firstErr.message} (key routes for today are used too: ${(apiErr as Error).message})`;
+                    }
                     throw firstErr;
                   }
                   throw apiErr;
@@ -910,7 +915,8 @@ export class CrawlerOrchestrator {
               }
             }
             // A human check or sign-in: hold this engine for a person, then ask the question again
-            const personKind = failure.kind === "blocked" && !viaApi ? needsPerson(failure.message) : null;
+            // Judged on the browser's own reason: a key route's "429 no credit" must not read as a rate limit
+            const personKind = failure.kind === "blocked" && !viaApi ? needsPerson(browserReason ?? failure.message) : null;
             if (personKind && !noHoldKinds.has(personKind) && holdsUsed < MAX_PERSON_HOLDS) {
               const request = raiseActionRequest({
                 brandId,

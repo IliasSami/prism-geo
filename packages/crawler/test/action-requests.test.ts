@@ -254,3 +254,30 @@ test("a step completed in the window that the engine still shows is not asked fo
   assert.ok(errs.some((e) => /completed in the window, but ChatGPT still shows it to the automated browser; use a key or capture by hand/.test(e.message)), JSON.stringify(errs));
   assert.ok(!errs.some((e) => e.kind === "waiting_for_person"));
 });
+
+test("a human check is still raised when the key routes behind it are refused too (an OpenAI 429 'no credit' is not a rate limit)", async () => {
+  reset();
+  setSettings("engine_settings", { mode: "hybrid" });
+  setSettings("byok_api_keys", { openai: "sk-test-0000000000000002" });
+  setSettings("crawler_settings", { paidDailyLimitUsd: 1 });
+  const original = globalThis.fetch;
+  globalThis.fetch = (async () =>
+    new Response(JSON.stringify({ error: { message: "You have no credits remaining.", type: "insufficient_quota", code: "credit_balance_exhausted" } }), { status: 429 })) as typeof fetch;
+  (ChatGptEngineCrawler as any).execute = async () => {
+    throw human();
+  };
+  try {
+    await CrawlerOrchestrator.executeBatch({ brandId: "b1", engines: ["chatgpt"], sampleSize: 1, promptIds: ids.slice(0, 1), pacingScale: 0, personWaitMs: 50 });
+    const [request] = actions.listActionRequests();
+    assert.ok(request, "the check is shown under the bell");
+    assert.equal(request.engine, "chatgpt");
+    assert.equal(request.kind, "human_check");
+  } finally {
+    globalThis.fetch = original;
+    setSettings("engine_settings", { mode: "stealth" });
+    setSettings("byok_api_keys", {});
+    setSettings("crawler_settings", {});
+    setSettings("paid_route_empty", {});
+    reset();
+  }
+});
