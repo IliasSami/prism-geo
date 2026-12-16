@@ -4,6 +4,11 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 
 ## Unreleased
 
+### New
+
+- **A monthly limit for SerpApi.** **Settings → Schedule → Spending → SerpApi searches, at most per month** caps searches across all pooled keys for the calendar month (0 = no limit). What is left is spread evenly over the days left, so the month never runs short; the dashboard shows today's share.
+- **Per-engine routes in Hybrid mode.** Under the mode cards: **Use keys first for** sends chosen engines to their key routes (free quotas, then paid within the daily limit) before the browser; **Browser only for** keeps chosen engines in the browser and never spends a key on them. Useful to keep one capture method per engine across a reporting period.
+
 ### Fixed
 
 - A paid key whose account has no credit (OpenAI's 429 "insufficient_quota", or a 402 from OpenAI, Perplexity or Apify) is a spent allowance ("top it up"), remembered for 6 hours like an empty DataForSEO balance, instead of an unexpected error sent for every question. An answer, or saving a changed key, clears it.

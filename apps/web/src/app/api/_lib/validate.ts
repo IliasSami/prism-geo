@@ -222,6 +222,10 @@ export const engineSettingsSchema = z.strictObject({
     .optional(),
   /** Only use routes that ask from the search location (providerLocation). */
   strictLocation: z.boolean({ error: "strictLocation must be true or false" }).optional(),
+  /** Hybrid only: engines that ask through their keys first, the browser only when the keys cannot answer. */
+  keysFirst: z.array(z.enum(ENGINE_IDS, { error: "keysFirst lists engine ids" }), { error: "keysFirst must be a list of engines" }).max(ENGINE_IDS.length).optional(),
+  /** Hybrid only: engines that never use key routes, so their answers keep one capture method. */
+  browserOnly: z.array(z.enum(ENGINE_IDS, { error: "browserOnly lists engine ids" }), { error: "browserOnly must be a list of engines" }).max(ENGINE_IDS.length).optional(),
   /** Language code for the provider, e.g. "en", "de", "pt-BR". */
   providerLanguage: z
     .string({ error: "The language must be text" })

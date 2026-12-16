@@ -67,6 +67,34 @@ const spendByDaySetting = () => {
   return Number.isInteger(v) && v >= 1 && v <= 28 ? v : 0;
 };
 
+/** Settings → Schedule → "SerpApi searches, at most per month" (all keys together), or 0 for no limit. */
+const monthlyLimitSetting = () => {
+  const v = Number(getSettings<{ serpapiMonthlyLimit?: number }>("crawler_settings", {}).serpapiMonthlyLimit);
+  return Number.isInteger(v) && v > 0 ? v : 0;
+};
+/** Searches this computer sent per calendar month (UTC), all keys together: what the monthly limit counts. */
+const MONTH_KEY = "serpapi_month";
+const monthOf = (now: Date) => now.toISOString().slice(0, 7);
+const daysInMonth = (now: Date) => new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth() + 1, 0)).getUTCDate();
+export function serpApiMonthUsed(now = new Date()): number {
+  const m = getSettings<{ month?: string; used?: number }>(MONTH_KEY, {});
+  return m.month === monthOf(now) ? Number(m.used) || 0 : 0;
+}
+function countMonth(n: number, now: Date): void {
+  setSettings(MONTH_KEY, { month: monthOf(now), used: serpApiMonthUsed(now) + n });
+}
+/**
+ * Today's ceiling under the monthly limit: what is left of it after the searches sent before today,
+ * shared over the days left in the month, so a quiet day's searches move to the next days and the
+ * month never goes over. Infinity when no limit is set.
+ */
+export function monthlyLimitToday(sentToday: number, now = new Date(), limit = monthlyLimitSetting()): number {
+  if (!limit) return Infinity;
+  const before = Math.max(0, serpApiMonthUsed(now) - sentToday);
+  const daysLeft = daysInMonth(now) - now.getUTCDate() + 1;
+  return Math.max(0, Math.floor((limit - before) / daysLeft));
+}
+
 /** Searches kept back each month for calibration and one-off checks: 10% of the plan (at least 10). */
 export const reserveFor = (perMonth: number) => Math.max(10, Math.round(perMonth * 0.1));
 
@@ -189,6 +217,16 @@ export async function spendSerpApi(keys: string, n = 1, purpose: "audit" | "rese
   const order = [...known].sort((a, b) => renewalOf(a.l, now).localeCompare(renewalOf(b.l, now)));
   // Today's share is set at the day's first check; a key found empty since (a search answered "run
   // out of searches") has no room whatever its share says
+  const sentToday = all.reduce((t, { l }) => t + l.usedToday + l.usedReserve, 0);
+  const ceiling = monthlyLimitToday(sentToday, now);
+  if (sentToday + n > ceiling) {
+    const limit = monthlyLimitSetting();
+    throw new ApiBudgetError(
+      purpose === "audit"
+        ? `[SerpApi] Today's share of the monthly limit is used (${sentToday} of ${ceiling}; ${serpApiMonthUsed(now)} of ${limit} sent this month). The rest is asked on the next days.`
+        : `[SerpApi] The monthly limit of ${limit} searches leaves nothing for today`
+    );
+  }
   const pick = order.find(({ key, l }) => l.left! - n >= 0 && (purpose === "reserve" || l.usedToday + n <= dailyAllowance(l, now, byDay, reserves.get(key))));
   if (!pick) {
     if (purpose !== "audit") throw new ApiBudgetError("[SerpApi] The plan has no searches left this month");
@@ -203,6 +241,7 @@ export async function spendSerpApi(keys: string, n = 1, purpose: "audit" | "rese
   else l.usedReserve += n;
   l.left! -= n;
   setSettings(ledgerName(pick.key), l);
+  countMonth(n, now);
   return pick.key;
 }
 
@@ -286,11 +325,14 @@ export function serpApiBudgetState(now = new Date(), keys: string[] = configured
   if (usable.length === 0) return { left: null, perMonth: null, reserve: reserveFor(250), allowanceToday: 0, usedToday: 0, usedReserve: 0, checkedAt: null, keys: keys.length, connected: 0 };
   const sum = (f: (s: SerpApiKeyState) => number) => usable.reduce((t, s) => t + f(s), 0);
   const checked = usable.map((s) => s.checkedAt).filter(Boolean).sort() as string[];
+  const sentToday = ls.reduce((t, l) => t + l.usedToday + l.usedReserve, 0);
+  const ceiling = monthlyLimitToday(sentToday, now);
   return {
     left: sum((s) => s.left ?? 0),
     perMonth: sum((s) => s.perMonth ?? 250),
     reserve: sum((s) => s.reserve),
-    allowanceToday: sum((s) => s.allowanceToday),
+    // The monthly limit (Settings → Schedule), when set, caps what the keys' plans would allow today
+    allowanceToday: Math.min(sum((s) => s.allowanceToday), Number.isFinite(ceiling) ? Math.max(0, ceiling - ls.reduce((t, l) => t + l.usedReserve, 0)) : Infinity),
     usedToday: ls.reduce((t, l) => t + l.usedToday, 0),
     usedReserve: ls.reduce((t, l) => t + l.usedReserve, 0),
     checkedAt: checked[0] ?? null,

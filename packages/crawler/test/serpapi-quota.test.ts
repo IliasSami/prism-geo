@@ -126,3 +126,25 @@ test("a key that runs out or is refused is skipped for the next one", async () =
   assert.equal(await spendSerpApi(pool, 1, "audit", day), "good-two-22222222", "an empty key hands over to the next");
   assert.equal(serpApiKeyStates(day, list)[1].status, "empty");
 });
+
+test("a monthly limit across all keys caps each day's searches, and a quiet day's share moves on", async () => {
+  const { monthlyLimitToday, serpApiMonthUsed } = await import("../src/engines/serpapi-quota");
+  setSettings("serpapi_ledger:big", {});
+  setSettings("serpapi_month", {});
+  configureSerpApiAccountFetch(async () => ({ total_searches_left: 970, searches_per_month: 1000 }));
+  setSettings("crawler_settings", { serpapiMonthlyLimit: 750 });
+  // 16 December: 750 over the 16 days left = 46 a day, though the 1,000-search plan would allow 59
+  const day = new Date("2026-12-16T10:00:00Z");
+  assert.equal(monthlyLimitToday(0, day), 46);
+  for (let i = 0; i < 46; i++) await spendSerpApi("big", 1, "audit", day);
+  await assert.rejects(spendSerpApi("big", 1, "audit", day), (e: Error) => e instanceof ApiBudgetError && /monthly limit/.test(e.message));
+  assert.equal(serpApiMonthUsed(day), 46);
+  assert.equal(serpApiBudgetState(day, ["big"]).allowanceToday, 46, "the dashboard shows the capped share");
+  // Nothing sent on the 17th: the 18th shares (750 - 46) over 14 days = 50
+  assert.equal(monthlyLimitToday(0, new Date("2026-12-18T10:00:00Z")), 50);
+  // A new month starts from zero
+  assert.equal(serpApiMonthUsed(new Date("2027-01-01T10:00:00Z")), 0);
+  assert.equal(monthlyLimitToday(0, new Date("2027-01-01T10:00:00Z")), 24);
+  setSettings("crawler_settings", {});
+  assert.equal(monthlyLimitToday(0, day), Infinity, "no limit unless set");
+});
