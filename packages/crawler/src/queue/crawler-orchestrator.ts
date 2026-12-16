@@ -442,7 +442,7 @@ export class CrawlerOrchestrator {
         ? rawPrompts.slice(0, options.promptLimit)
         : rawPrompts;
 
-    const engineSettings = getSettings<{ mode?: EngineMode; providerLocation?: string; providerLanguage?: string; markets?: string; strictLocation?: boolean; searchPlace?: string }>("engine_settings", {});
+    const engineSettings = getSettings<{ mode?: EngineMode; keysFirst?: string[]; browserOnly?: string[]; providerLocation?: string; providerLanguage?: string; markets?: string; strictLocation?: boolean; searchPlace?: string }>("engine_settings", {});
     // The search location: every route asks from here, as a buyer in that market would
     const searchLocation = engineSettings.providerLocation?.trim() || "United States";
     // A language not spoken in the chosen country falls back to the country's main one
@@ -461,6 +461,10 @@ export class CrawlerOrchestrator {
     if (connection) locale.origin = countryName(connection);
     // Hybrid is the default: identical to browser-only until a key is saved, then keys are used when blocked
     const mode: EngineMode = engineSettings.mode === "byok" || engineSettings.mode === "stealth" ? engineSettings.mode : "hybrid";
+    // Hybrid: engines chosen in Settings → Engines ask through their keys first, the browser only when the keys cannot answer
+    const keysFirst = new Set(Array.isArray(engineSettings.keysFirst) ? engineSettings.keysFirst : []);
+    // Engines kept on the browser only (no key routes), so their answers keep one capture method
+    const browserOnly = new Set(Array.isArray(engineSettings.browserOnly) ? engineSettings.browserOnly : []);
     const apiKeys = getSettings<ApiKeys>("byok_api_keys", {});
     const hasApi = (engine: EngineName) => mode !== "stealth" && API_ENGINES.includes(engine) && apiKeyFor(engine, apiKeys) !== "";
 
@@ -512,7 +516,7 @@ export class CrawlerOrchestrator {
         }),
       ])
     );
-    const apiAllowed = (engine: EngineName) => plans.get(engine)?.api === true;
+    const apiAllowed = (engine: EngineName) => plans.get(engine)?.api === true && !(mode === "hybrid" && browserOnly.has(engine) && engine !== "google_ai_mode");
     const engines = requestedEngines.filter((engine) => {
       const plan = plans.get(engine)!;
       const rest = resting.get(engine);
@@ -640,7 +644,7 @@ export class CrawlerOrchestrator {
         let pacingFactor = 1;
         // byok: API whenever a key exists. hybrid: browser first, API when the browser fails.
         // A browser outside the search location is never used when only that location counts
-        let viaApi = (mode === "byok" || engine === "google_ai_mode" || !plans.get(engine)!.browser || plans.get(engine)!.preferApi === true) && apiAllowed(engine);
+        let viaApi = (mode === "byok" || (mode === "hybrid" && keysFirst.has(engine)) || engine === "google_ai_mode" || !plans.get(engine)!.browser || plans.get(engine)!.preferApi === true) && apiAllowed(engine);
         const pause = () => {
           const [min, max] = pacingFor(engine, viaApi);
           return new Promise((r) => setTimeout(r, (min + Math.random() * (max - min)) * pacingFactor * pacingScale));

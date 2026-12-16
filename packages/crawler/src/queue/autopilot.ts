@@ -87,9 +87,12 @@ function lastNotAccepted(engine: string): number | null {
 
 /** What one engine may be asked now, and why not when it may not. */
 export function engineRoom(engine: EngineName, brandId: string, now = Date.now()): { room: number; waiting: string | null } {
-  const settings = getSettings<{ mode?: string }>("engine_settings", {});
+  const settings = getSettings<{ mode?: string; keysFirst?: string[]; browserOnly?: string[] }>("engine_settings", {});
+  const hybrid = settings.mode !== "byok" && settings.mode !== "stealth";
+  const keysFirst = hybrid && Array.isArray(settings.keysFirst) && settings.keysFirst.includes(engine);
+  const noKeys = hybrid && engine !== "google_ai_mode" && Array.isArray(settings.browserOnly) && settings.browserOnly.includes(engine);
   const keys = getSettings<ApiKeys>("byok_api_keys", {});
-  const route = settings.mode === "stealth" ? null : apiRouteFor(engine, keys);
+  const route = settings.mode === "stealth" || noKeys ? null : apiRouteFor(engine, keys);
   const browserOnly = !route;
   const label = ENGINES[engine].label;
   if (engine === "copilot" && !isProfileConnected("copilot")) return { room: 0, waiting: `${label} needs a signed-in Microsoft account` };
@@ -125,7 +128,7 @@ export function engineRoom(engine: EngineName, brandId: string, now = Date.now()
     return { room: 0, waiting: `${label}: ${free}${hasPaid ? " and today's paid limit are" : " is"} used; continues tomorrow` };
   };
   const resting = browserCoolingDown(engine, now);
-  if (route && (engine === "google_ai_mode" || settings.mode === "byok" || resting)) return keyRoom();
+  if (route && (engine === "google_ai_mode" || settings.mode === "byok" || keysFirst || resting)) return keyRoom();
   if (resting && browserOnly) return { room: 0, waiting: `${label} rests after a block until ${resting.until.slice(11, 16)} UTC` };
   const signedIn = engine === "chatgpt" ? chatGptSignedInUsable(now) : isProfileConnected(engine);
   const day = budgetExhausted(engine, signedIn, now);

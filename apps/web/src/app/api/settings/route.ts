@@ -31,6 +31,10 @@ const DEFAULT_ENGINES = {
   // Only use routes that ask from the search location (a browser here only when this computer connects from there).
   // Off by default: audits run as before, and every answer records the country it was asked from.
   strictLocation: false,
+  // Hybrid only: engines that ask through their keys first (the browser only when the keys cannot answer)
+  keysFirst: [] as string[],
+  // Hybrid only: engines that never use key routes (one capture method)
+  browserOnly: [] as string[],
   // A city, state or postal code inside the country (Google's canonical name); "" = the whole country
   searchPlace: "",
 };
@@ -47,6 +51,7 @@ const DEFAULT_CRAWLER = {
   scheduleTimeZone: "",
   // SerpApi: 0 = spread the plan over the month; 1–28 = use it up by that day (before a monthly report)
   serpapiSpendByDay: 0,
+  serpapiMonthlyLimit: 0,
   // Cost ladder: USD a day that paid routes (DataForSEO, OpenAI, Perplexity, Apify) may spend once the
   // free browser budget and free key allowances are used; 0 = never pay
   paidDailyLimitUsd: 0.5,
@@ -67,6 +72,7 @@ const crawlerSchema = z.object({
   schedulePromptsPerDay: intSchema(1, 200, "Questions per day").optional(),
   scheduleHour: intSchema(0, 23, "The start hour").optional(),
   serpapiSpendByDay: intSchema(0, 28, "The SerpApi spend-by day").optional(),
+  serpapiMonthlyLimit: intSchema(0, 1_000_000, "The SerpApi monthly limit").optional(),
   paidDailyLimitUsd: z
     .number({ error: "The daily limit for paid answers must be a number" })
     .min(0, "The daily limit for paid answers cannot be negative")
@@ -107,6 +113,8 @@ function readSettings() {
   engines.providerLocation = typeof storedEngines.providerLocation === "string" && storedEngines.providerLocation ? storedEngines.providerLocation : DEFAULT_ENGINES.providerLocation;
   engines.markets = typeof storedEngines.markets === "string" ? storedEngines.markets : "";
   engines.strictLocation = storedEngines.strictLocation === true;
+  engines.browserOnly = Array.isArray(storedEngines.browserOnly) ? (storedEngines.browserOnly as unknown[]).filter((e): e is string => (ENGINE_IDS as readonly unknown[]).includes(e)) : [];
+  engines.keysFirst = Array.isArray(storedEngines.keysFirst) ? (storedEngines.keysFirst as unknown[]).filter((e): e is string => (ENGINE_IDS as readonly unknown[]).includes(e)) : [];
   engines.searchPlace = typeof storedEngines.searchPlace === "string" ? storedEngines.searchPlace : "";
   engines.providerLanguage = typeof storedEngines.providerLanguage === "string" && storedEngines.providerLanguage ? storedEngines.providerLanguage : DEFAULT_ENGINES.providerLanguage;
   const crawler = { ...DEFAULT_CRAWLER, ...getSettings<Record<string, unknown>>("crawler_settings", {}) } as typeof DEFAULT_CRAWLER;

@@ -71,6 +71,7 @@ interface Crawler {
   schedulePromptsPerDay: number;
   scheduleHour: number;
   serpapiSpendByDay?: number;
+  serpapiMonthlyLimit?: number;
   paidDailyLimitUsd?: number;
   scheduleTimeZone?: string;
   pacing?: "safe" | "fast";
@@ -133,6 +134,8 @@ function draftProblems(d: Snapshot, brandEdited: boolean): string[] {
   if (!Number.isInteger(c.scheduleHour) || c.scheduleHour < 0 || c.scheduleHour > 23) out.push("Start hour: use a whole number from 0 to 23.");
   const spendBy = c.serpapiSpendByDay ?? 0;
   if (!Number.isInteger(spendBy) || spendBy < 0 || spendBy > 28) out.push("SerpApi spend-by day: use a whole number from 0 to 28.");
+  const monthLimit = c.serpapiMonthlyLimit ?? 0;
+  if (!Number.isInteger(monthLimit) || monthLimit < 0) out.push("SerpApi searches per month: use a whole number (0 = no limit).");
   const paidCap = c.paidDailyLimitUsd ?? 0.5;
   if (!Number.isFinite(paidCap) || paidCap < 0 || paidCap > 100) out.push("Paid answers per day: use an amount from $0 to $100.");
   return out;
@@ -585,6 +588,57 @@ function Settings() {
                   );
                 })}
               </fieldset>
+              {draft.engines.mode === "hybrid" && (
+                <fieldset className="border-t border-zinc-100 px-5 pb-5 pt-4">
+                  <legend className="pt-4 text-sm font-medium text-zinc-900">Per engine: use keys first for</legend>
+                  <p className="mt-0.5 text-sm text-zinc-600">
+                    These engines ask through their saved keys (for example DataForSEO, from the search location) before the browser on this computer, which then only answers when the keys cannot. Useful when this computer&rsquo;s answers are often tailored to its own country.
+                  </p>
+                  <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+                    {ENGINE_IDS.filter((id) => id !== "google_ai_mode" && id !== "copilot").map((id) => {
+                      const list = Array.isArray(draft.engines.keysFirst) ? (draft.engines.keysFirst as string[]) : [];
+                      return (
+                        <label key={id} className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm text-zinc-700">
+                          <input
+                            type="checkbox"
+                            checked={list.includes(id)}
+                            onChange={(e) => {
+                              const only = Array.isArray(draft.engines.browserOnly) ? (draft.engines.browserOnly as string[]) : [];
+                              set("engines", { keysFirst: e.target.checked ? [...list, id] : list.filter((x) => x !== id), browserOnly: e.target.checked ? only.filter((x) => x !== id) : only });
+                            }}
+                            className="h-4 w-4 rounded border-zinc-300 text-accent-600 focus-visible:ring-accent-500"
+                          />
+                          {ENGINES[id].label}
+                        </label>
+                      );
+                    })}
+                  </div>
+                  <p className="mt-4 text-sm font-medium text-zinc-900">Browser only for</p>
+                  <p className="mt-0.5 text-sm text-zinc-600">These engines never use keys, so every answer comes from the same place (for example the signed-in app), even if fewer questions are answered a day.</p>
+                  <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
+                    {ENGINE_IDS.filter((id) => id !== "google_ai_mode" && id !== "copilot").map((id) => {
+                      const list = Array.isArray(draft.engines.browserOnly) ? (draft.engines.browserOnly as string[]) : [];
+                      const keysFirstList = Array.isArray(draft.engines.keysFirst) ? (draft.engines.keysFirst as string[]) : [];
+                      return (
+                        <label key={id} className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm text-zinc-700">
+                          <input
+                            type="checkbox"
+                            checked={list.includes(id)}
+                            onChange={(e) =>
+                              set("engines", {
+                                browserOnly: e.target.checked ? [...list, id] : list.filter((x) => x !== id),
+                                keysFirst: e.target.checked ? keysFirstList.filter((x) => x !== id) : keysFirstList,
+                              })
+                            }
+                            className="h-4 w-4 rounded border-zinc-300 text-accent-600 focus-visible:ring-accent-500"
+                          />
+                          {ENGINES[id].label}
+                        </label>
+                      );
+                    })}
+                  </div>
+                </fieldset>
+              )}
             </Card>
 
 
@@ -942,6 +996,17 @@ function Settings() {
                     className={inputClass}
                     value={crawler.serpapiSpendByDay ?? 0}
                     onChange={(e) => set("crawler", { serpapiSpendByDay: Number(e.target.value) })}
+                  />
+                </Field>
+                <Field label="SerpApi searches, at most per month" htmlFor="serpapi-month" hint="All keys together, per calendar month (UTC). The rest of the limit is shared over the days left, so the month never goes over. 0 = no limit beyond the plans.">
+                  <input
+                    id="serpapi-month"
+                    type="number"
+                    min={0}
+                    step={50}
+                    className={inputClass}
+                    value={crawler.serpapiMonthlyLimit ?? 0}
+                    onChange={(e) => set("crawler", { serpapiMonthlyLimit: Number(e.target.value) })}
                   />
                 </Field>
                 <Field
