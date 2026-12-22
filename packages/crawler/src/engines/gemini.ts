@@ -11,7 +11,10 @@ export interface GeminiResult {
   captureMethod: CaptureMethod;
 }
 
-const ANSWER_SELECTOR = "model-response message-content";
+// Gemini serves two page layouts (seen side by side since Dec 2026): the older <model-response><message-content>
+// and a newer <section data-test-id="model-response">. The last match in document order is read, so in a page
+// with both, the inner message-content wins.
+const ANSWER_SELECTOR = 'model-response message-content, section[data-test-id="model-response"]';
 
 export class GeminiEngineCrawler {
   /**
@@ -34,6 +37,8 @@ export class GeminiEngineCrawler {
       // A 3s quiet period cut answers off mid-stream; also wait for the stop button to go away
       await waitForStableAnswer(page, ANSWER_SELECTOR, {
         timeoutMs: 120000,
+        // Gemini's Auto mode sometimes "thinks" for more than 2 minutes before it answers
+        busyGraceMs: 120000,
         stableMs: 6000,
         busySelector: "button[aria-label*='Stop response' i], button[aria-label*='Stop generating' i], button.stop",
       });

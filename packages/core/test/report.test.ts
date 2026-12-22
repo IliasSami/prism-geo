@@ -202,3 +202,15 @@ test("the report stays fast at thousands of answers", () => {
   assert.equal(r.allAnswers, base + 5000);
   assert.ok(ms < 1500, `${ms.toFixed(0)} ms`);
 });
+
+test("localisation counts the last 7 days apart, so a fixed route stops being flagged", () => {
+  const data = input();
+  data.runs = [
+    run("old1", "p1", "chatgpt", { created_at: "2026-10-01T10:00:00.000Z", flags_json: JSON.stringify({ localisedTo: "Portugal" }) }),
+    run("old2", "p2", "chatgpt", { created_at: "2026-10-02T10:00:00.000Z", flags_json: JSON.stringify({ localisedTo: "Portugal" }) }),
+    run("new1", "p1", "chatgpt", { created_at: "2026-10-20T10:00:00.000Z" }),
+    run("new2", "p4", "chatgpt", { created_at: "2026-10-21 10:00:00", flags_json: JSON.stringify({ localisedTo: "Portugal" }) }),
+  ];
+  const row = buildVisibilityReport(data).localisation.byEngine.find((e) => e.engine === "chatgpt")!;
+  assert.deepEqual([row.answers, row.localised, row.recentAnswers, row.recentLocalised], [4, 3, 2, 1]);
+});

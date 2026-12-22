@@ -122,3 +122,16 @@ test("an ordinary verb as a domain stem is not a mention term (respond.io vs 're
   assert.equal(detectMentions("A live-chat tool can help if you can respond promptly.", [entity], "best chat tools").mentions.length, 0);
   assert.equal(detectMentions("Respond.io runs WhatsApp campaigns.", [entity], "best chat tools").mentions.length, 1);
 });
+
+test("source chips printed side by side are split, not read as a look-alike host", () => {
+  const brand = "https://www.northwindvoice.ai";
+  assert.deepEqual(lookalikeDomains("Sources: northwindvoice.aiwww.vocora.io", [], brand), []);
+  assert.deepEqual(lookalikeDomains("loopwave.aiwww.northwindvoice.aiapps.example.comapps.example.comwww.vocora.io", [], brand), []);
+  assert.deepEqual(lookalikeDomains("northwindvoice.aihoopline.com", [], brand), [], "the part before is the brand's own domain");
+  assert.deepEqual(lookalikeDomains("Visit northwindvoice.aiWhat it does", [], brand), [], "a host run into the next word");
+  assert.deepEqual(lookalikeDomains("go.northwindvoice.aifrequently asked", [], brand), []);
+  assert.deepEqual(lookalikeDomains("partner.ltnorthwindvoice offers", [], brand), [], "the ending is never read as a name");
+  assert.deepEqual(lookalikeDomains("northwindvoiceai.comnorthwindvoiceai.com", [], brand), ["northwindvoiceai.com"], "a host printed twice");
+  assert.deepEqual(lookalikeDomains("see northwindvoice.agency", [], brand), ["northwindvoice.agency"], "a real look-alike still counts");
+  assert.deepEqual(lookalikeDomains("see northwind.agency and community.northwindvoiceai.com", [], brand), ["community.northwindvoiceai.com"], "a real label that starts with an ending (community) stays whole");
+});
