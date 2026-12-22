@@ -11,6 +11,11 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 
 ### Fixed
 
+- Gemini answers are read again. Gemini now serves a second page layout (`section[data-test-id="model-response"]`) without the old `message-content` element; since mid-December every answer in that layout failed as "no readable answer" and fell back to paid routes. Both layouts are read.
+- Gemini answers that "think" for more than two minutes are no longer cut off: while the stop button is still showing, the wait gets two more minutes.
+- Look-alike warnings no longer count source links printed side by side ("brand.aiwww.rival.com") or a domain run into the next word ("brand.aiWhat it does") as another company's domain. Use **Re-check past answers** to apply it to stored answers.
+- The "answers tailored to where PrismGEO runs" warning looks at the last 7 days, so an engine whose route was fixed stops being flagged for its old answers.
+- parse5 (used through cheerio to read cited pages) is pinned to 8.1.1 or later, which fixes a high-severity denial-of-service advisory (GHSA-wp8c-jm64-5g84).
 - A paid key whose account has no credit (OpenAI's 429 "insufficient_quota", or a 402 from OpenAI, Perplexity or Apify) is a spent allowance ("top it up"), remembered for 6 hours like an empty DataForSEO balance, instead of an unexpected error sent for every question. An answer, or saving a changed key, clears it.
 - A model the provider has retired stops that route at once and names the setting to change (`PRISMGEO_OPENAI_MODEL`, `PRISMGEO_GEMINI_MODEL`, `PRISMGEO_PERPLEXITY_MODEL`). The default OpenAI model is now `gpt-5.4-mini` (`gpt-5-mini` was retired).
 - A "verify you are human" check is shown under the bell even when every key route behind the browser is refused too; a "429" in a key's reason no longer reads as a rate limit.

@@ -9,12 +9,42 @@ import { hostKey } from "../url/canonical";
 const DOMAIN_IN_TEXT = /(?<![\w@.-])((?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,24})(?![\w-])/gi;
 const FILE_LIKE = /\.(png|jpe?g|gif|svg|webp|pdf|js|css|html?|php|aspx?|json|xml|txt|md|csv|zip)$/i;
 
+/** Common endings a run-together host can end in, longest first ("com" before "co"). */
+const JOIN_TLDS = ["com", "net", "org", "app", "dev", "io", "ai", "co", "us", "uk", "de"];
+
+/**
+ * Source chips are often printed side by side with no space ("northwindvoice.aiwww.vocora.io",
+ * "example.comapps.example.com"), which reads as one long host. Split it where a label starts with
+ * an ending and the rest starts with "www", or where the part before is a host already known (the
+ * brand's own domain or a cited domain). A real label such as "community" stays whole.
+ */
+export function splitJoinedHosts(domain: string, known: Set<string> = new Set()): string[] {
+  const labels = domain.split(".");
+  const isKnown = (h: string) => known.has(h) || [...known].some((k) => h.endsWith(`.${k}`));
+  for (let i = 1; i < labels.length; i++) {
+    for (const tld of JOIN_TLDS) {
+      const l = labels[i];
+      if (!l.startsWith(tld) || l.length <= tld.length) continue;
+      const left = hostKey([...labels.slice(0, i), tld].join("."));
+      // The last label runs into the next word ("northwindvoice.aiwhat"): keep the known host only
+      if (i === labels.length - 1) {
+        if (isKnown(left)) return [left];
+        continue;
+      }
+      const rest = [l.slice(tld.length), ...labels.slice(i + 1)].join(".");
+      if (rest.startsWith("www") || isKnown(left) || hostKey(rest) === left) return [left, ...splitJoinedHosts(rest, known)];
+    }
+  }
+  return [hostKey(domain)];
+}
+
 /** Domains written in a text ("see northwindvoiceai.com", URLs included), lower-cased, without www. */
-export function domainsInText(text: string): string[] {
+export function domainsInText(text: string, known: Set<string> = new Set()): string[] {
   const out = new Set<string>();
   for (const m of (text || "").matchAll(DOMAIN_IN_TEXT)) {
-    const d = hostKey(m[1]);
-    if (!FILE_LIKE.test(d) && /[a-z]/.test(d.split(".").pop() || "")) out.add(d);
+    for (const d of splitJoinedHosts(m[1].toLowerCase(), known)) {
+      if (d.includes(".") && !FILE_LIKE.test(d) && /[a-z]/.test(d.split(".").pop() || "")) out.add(d);
+    }
   }
   return [...out];
 }
@@ -27,7 +57,8 @@ const compact = (s: string) => s.toLowerCase().replace(/[^a-z0-9]/g, "");
  * contain "acme" at a boundary.
  */
 function labelHasStem(domain: string, stem: string): boolean {
-  return domain.split(".").some((label) => {
+  // The ending is not part of a name: "partner.ltnorthwindvoice" is a host run into the next word, not a look-alike
+  return domain.split(".").slice(0, -1).some((label) => {
     const parts = label.split("-").map(compact);
     for (let i = 0; i < parts.length; i++) {
       if (parts.slice(i).join("").startsWith(stem)) return true;
@@ -63,7 +94,8 @@ export function lookalikeDomains(text: string, citationDomains: string[], brandD
   const labels = brand.split(".");
   const stem = compact(labels[0]);
   if (stem.length < 4) return [];
-  const candidates = new Set([...domainsInText(text), ...citationDomains.map(hostKey)]);
+  const cited = citationDomains.map(hostKey);
+  const candidates = new Set([...domainsInText(text, new Set([brand, ...cited])), ...cited]);
   return [...candidates]
     .filter((d) => d && d !== brand && !d.endsWith(`.${brand}`) && labelHasStem(d, stem) && !isRegionalDomain(d, labels[0]))
     .sort();

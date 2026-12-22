@@ -316,9 +316,19 @@ export async function waitForStableAnswer(
     minLength = 50,
     busyText,
     busySelector,
-  }: { timeoutMs?: number; stableMs?: number; minLength?: number; busyText?: RegExp; busySelector?: string } = {}
+    busyGraceMs = 0,
+  }: {
+    timeoutMs?: number;
+    stableMs?: number;
+    minLength?: number;
+    busyText?: RegExp;
+    busySelector?: string;
+    /** Extra time allowed past timeoutMs while the engine still shows it is working (stop button visible). */
+    busyGraceMs?: number;
+  } = {}
 ): Promise<boolean> {
-  const deadline = Date.now() + timeoutMs;
+  let deadline = Date.now() + timeoutMs;
+  const hardDeadline = deadline + busyGraceMs;
   let last = "";
   let stableSince = 0;
   while (Date.now() < deadline) {
@@ -339,6 +349,8 @@ export async function waitForStableAnswer(
       stableSince = 0;
     }
     last = text;
+    // Still visibly working (e.g. a long "Thinking…" step): give it the grace period, never more
+    if (generating && Date.now() >= deadline - 750 && deadline < hardDeadline) deadline = hardDeadline;
     await page.waitForTimeout(750);
   }
   if (last.length >= minLength) {

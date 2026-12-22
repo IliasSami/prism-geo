@@ -169,7 +169,15 @@ export interface StratifiedHeadline {
 export interface Localisation {
   /** Answers (active prompts) flagged, all engines. */
   localisedAnswers: number;
-  byEngine: Array<{ engine: string; answers: number; localised: number; places: Record<string, number> }>;
+  byEngine: Array<{
+    engine: string;
+    answers: number;
+    localised: number;
+    places: Record<string, number>;
+    /** The same counts for the 7 days up to the newest answer, so a fixed route stops being flagged. */
+    recentAnswers: number;
+    recentLocalised: number;
+  }>;
 }
 
 /**
@@ -585,14 +593,19 @@ export function buildVisibilityReport(input: ReportInput): Report {
   };
 
   // ---- localisation: answers tailored to where the crawler ran
-  const locByEngine = new Map<string, { engine: string; answers: number; localised: number; places: Record<string, number> }>();
+  const locByEngine = new Map<string, Localisation["byEngine"][number]>();
+  const newestRun = activeRuns.reduce((m, ri) => (allRuns[ri].created_at > m ? allRuns[ri].created_at : m), "");
+  const recentFrom = newestRun ? new Date(Date.parse(newestRun.replace(" ", "T") + (/[zZ]|[+-]\d\d:?\d\d$/.test(newestRun) ? "" : "Z")) - 7 * 86400000).toISOString() : "";
   for (const ri of activeRuns) {
     const r = allRuns[ri];
-    const row = locByEngine.get(r.engine) ?? { engine: r.engine, answers: 0, localised: 0, places: {} };
+    const row = locByEngine.get(r.engine) ?? { engine: r.engine, answers: 0, localised: 0, places: {}, recentAnswers: 0, recentLocalised: 0 };
+    const recent = !!recentFrom && r.created_at.replace(" ", "T") >= recentFrom.slice(0, 19);
     row.answers++;
+    if (recent) row.recentAnswers++;
     const place = r.flags_json && r.flags_json !== "{}" ? parseJson<{ localisedTo?: string }>(r.flags_json, {}).localisedTo : undefined;
     if (place) {
       row.localised++;
+      if (recent) row.recentLocalised++;
       row.places[place] = (row.places[place] || 0) + 1;
     }
     locByEngine.set(r.engine, row);
