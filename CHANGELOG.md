@@ -19,7 +19,7 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 ### Fixed
 
 - A cited page nested thousands of levels deep, made to hang a parser, is skipped instead of slowing PrismGEO down.
-- Dependencies: Next.js 15.5.31, and patched `hono` and `@hono/node-server`.
+- Dependencies: Next.js 15.5.31, patched `hono` and `@hono/node-server`. Cited pages are read with `parse5` directly instead of cheerio, whose `domutils` has two high-severity advisories and no compatible fix.
 - Follow-ups of the daily audit no longer start empty audits, listed as failed, while an engine's allowance for the day is used up. They look again two hours later, and engines with room are still asked.
 - Other websites can no longer show the dashboard inside a frame (clickjacking).
 - Stopping an audit takes effect during its pauses and waits, not only at the next question.

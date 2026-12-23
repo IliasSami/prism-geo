@@ -49,7 +49,7 @@ import { chromium, type Browser } from "playwright";
 import { getChromiumExecutablePath } from "../stealth/fingerprint";
 import crypto from "node:crypto";
 import os from "node:os";
-import * as cheerio from "cheerio";
+import { parse, type DefaultTreeAdapterTypes } from "parse5";
 
 export type EngineName = EngineId;
 
@@ -159,33 +159,39 @@ export type CitedPageFetcher = (url: string) => Promise<string>;
 const MAX_PAGE_DEPTH = 400;
 /** Nested blocks repeat each other's text, so what comes out can be far larger than the page. */
 const MAX_PAGE_TEXT = 6_000_000;
-
-/** Whether any element sits deeper than `max`. Level by level, so it cannot overflow the call stack itself. */
-function deeperThan(root: { children: unknown[] }, max: number): boolean {
-  let level = [root];
-  for (let depth = 0; level.length > 0; depth++) {
-    if (depth > max) return true;
-    const next: Array<{ children: unknown[] }> = [];
-    for (const node of level) for (const child of node.children as Array<{ children?: unknown[] }>) if (child.children?.length) next.push(child as { children: unknown[] });
-    level = next;
-  }
-  return false;
-}
+const NOT_CONTENT = new Set(["script", "style", "noscript", "svg", "nav", "footer", "header", "form", "aside"]);
+const BLOCKS = new Set(["h1", "h2", "h3", "h4", "p", "li", "td"]);
 
 /** Readable text of an HTML page, one block per paragraph; "" for a page nested too deeply to be a real one. */
 export function pageTextFromHtml(html: string): string {
-  const $ = cheerio.load(html);
-  if (deeperThan($.root()[0] as unknown as { children: unknown[] }, MAX_PAGE_DEPTH)) return "";
-  $("script, style, noscript, svg, nav, footer, header, form, aside, [role='navigation'], [aria-hidden='true']").remove();
-  const blocks: string[] = [];
+  let text = "";
+  /** Where each block starts and ends in `text`, in the order the blocks open. */
+  const blocks: Array<[number, number]> = [];
+  /** False when the page is nested too deeply. */
+  const walk = (node: DefaultTreeAdapterTypes.ParentNode, depth: number): boolean => {
+    if (depth > MAX_PAGE_DEPTH) return false;
+    for (const child of node.childNodes) {
+      if (child.nodeName === "#text") text += (child as DefaultTreeAdapterTypes.TextNode).value;
+      if (!("tagName" in child)) continue;
+      const attr = (name: string) => child.attrs.find((a) => a.name === name)?.value;
+      if (NOT_CONTENT.has(child.tagName) || attr("role") === "navigation" || attr("aria-hidden") === "true") continue;
+      const block: [number, number] | null = BLOCKS.has(child.tagName) ? [text.length, 0] : null;
+      if (block) blocks.push(block);
+      if (!walk("content" in child ? child.content : child, depth + 1)) return false;
+      if (block) block[1] = text.length;
+    }
+    return true;
+  };
+  if (!walk(parse(html, { scriptingEnabled: false }), 0)) return "";
+  const out: string[] = [];
   let size = 0;
-  for (const el of $("h1, h2, h3, h4, p, li, td").toArray()) {
-    const text = $(el).text().replace(/\s+/g, " ").trim();
-    if (!text) continue;
-    blocks.push(text);
-    if ((size += text.length) > MAX_PAGE_TEXT) break;
+  for (const [start, end] of blocks) {
+    const line = text.slice(start, end).replace(/\s+/g, " ").trim();
+    if (!line) continue;
+    out.push(line);
+    if ((size += line.length) > MAX_PAGE_TEXT) break;
   }
-  return blocks.join("\n\n");
+  return out.join("\n\n");
 }
 
 const defaultCitedPageFetcher: CitedPageFetcher = async (url) => {

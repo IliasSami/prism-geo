@@ -115,9 +115,9 @@ importers:
       '@prismgeo/db':
         specifier: workspace:*
         version: link:../db
-      cheerio:
-        specifier: ^1.0.0
-        version: 1.2.0
+      parse5:
+        specifier: ^8.1.1
+        version: 8.1.1
       playwright:
         specifier: ^1.65.1
         version: 1.65.1
@@ -125,6 +125,9 @@ importers:
       '@types/node':
         specifier: ^24.19.4
         version: 24.19.4
+      cheerio:
+        specifier: ^1.0.0
+        version: 1.2.0
       tsx:
         specifier: ^4.20.5
         version: 4.23.15
