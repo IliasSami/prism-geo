@@ -225,7 +225,7 @@ PrismGEO is self-hosted and starts as a single-user tool **without a login**: an
 
 Several people can use one PrismGEO through [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/), which signs them in; PrismGEO stores no passwords.
 
-1. Put the dashboard behind a Cloudflare Tunnel with an Access application, and keep `PRISMGEO_HOST=127.0.0.1`.
+1. Put the dashboard behind a Cloudflare Tunnel with an Access application, and keep `PRISMGEO_HOST=127.0.0.1`. No domain of your own? [deploy/team-gateway](deploy/team-gateway/README.md) gives it a free `<name>.pages.dev` address.
 2. Set `PRISMGEO_ACCESS_TEAM_DOMAIN` (like `example.cloudflareaccess.com`), `PRISMGEO_ACCESS_AUD` (the application's audience tag) and add the public host name to `PRISMGEO_ALLOWED_HOSTS`. Restart.
 3. On the computer PrismGEO runs on, open **People** and add each person with a role and, if you like, only some clients.
 
@@ -236,7 +236,15 @@ How it is enforced:
 - Requests made on the computer itself keep full access without signing in. Requests that came through Cloudflare never count as local. If `PRISMGEO_HOST` is not a loopback address (Docker), nothing counts as local: name the first admins in `PRISMGEO_ADMIN_EMAILS`.
 - Through the public address the MCP endpoint needs the person's sign-in and offers only the tools their role allows; the shared connector token works on the computer itself only.
 - If only one of the two Access variables is set, remote requests are refused.
-- People and the activity log are in `data/team.db`, separate from the main database. **Settings → backup does not include it; copy it as well.**
+- People and the activity log are in `data/team.db`, separate from the main database. The normal backup does not include it: use **Settings → Data → Team data** as well.
+- If requests arrive through the team address while no login is configured, they are refused.
+
+What the team gets, by role:
+
+- **Today**: decisions waiting for you, your tasks, the state of the audits, the main numbers and what changed. Open pages update by themselves.
+- **Requests**: anyone allowed to can suggest questions and competitors, or ask for an audit; someone in charge approves. The same suggestion is not listed twice, and questions answered in the last 24 hours or already in another request are left out.
+- **Audits asked for by the team never disturb the daily one.** They wait in a queue, stop an hour before the daily audit or its follow-ups, keep back the free and paid allowance it needs, and go on afterwards.
+- **Tasks and comments** on a question, an answer or a source, and **Reports** kept as they were on a day.
 
 Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 

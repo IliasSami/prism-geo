@@ -522,7 +522,7 @@ export function AuditProvider({
                             </span>
                             {blocked ? (
                               <span id={`engine-reason-${e.engine}`} className="mt-1 block text-xs text-zinc-600">
-                                Can&apos;t be selected: {maySet ? blocked.text : "not set up. Ask an admin."}{" "}
+                                Can&apos;t be selected{maySet ? `: ${blocked.text}` : ". An admin can switch it on or set it up."}{" "}
                                 {maySet && (
                                   <Link href={blocked.href} onClick={close} className="font-medium text-accent-700 underline-offset-2 hover:underline">
                                     {blocked.cta}

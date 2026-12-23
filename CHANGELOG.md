@@ -7,11 +7,17 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 ### New
 
 - **Team login, roles and an activity log.** With Cloudflare Access in front (`PRISMGEO_ACCESS_TEAM_DOMAIN`, `PRISMGEO_ACCESS_AUD`), several people can share one PrismGEO. The new **People** page gives each person one of eight roles and, optionally, only some clients; an admin can preview any role. The server checks the role on every page, API route and MCP tool, and changes, exports and refused attempts are logged. Without these variables PrismGEO stays a single-user app with no login. People are kept in `data/team.db`; the main database is unchanged.
+- **Shared work.** **Today**, **Tasks**, **Requests** and **Reports**, comments on questions, answers and sources, and pages that update by themselves. Two people changing the same question or task are told instead of overwriting each other.
+- **A queue for audits the team asks for.** They run one at a time, after the daily audit and only with what it does not need; questions answered in the last 24 hours or already asked for are left out.
+- **A free address for the team** without a domain of your own: [deploy/team-gateway](deploy/team-gateway/README.md).
+- "Prompts" are called **Questions** everywhere in the dashboard. Addresses, the API and MCP tools keep their names.
 - **A monthly limit for SerpApi.** **Settings → Schedule → Spending → SerpApi searches, at most per month** caps searches across all pooled keys for the calendar month (0 = no limit). What is left is spread evenly over the days left, so the month never runs short; the dashboard shows today's share.
 - **Per-engine routes in Hybrid mode.** Under the mode cards: **Use keys first for** sends chosen engines to their key routes (free quotas, then paid within the daily limit) before the browser; **Browser only for** keeps chosen engines in the browser and never spends a key on them. Useful to keep one capture method per engine across a reporting period.
 
 ### Fixed
 
+- Other websites can no longer show the dashboard inside a frame (clickjacking).
+- Stopping an audit takes effect during its pauses and waits, not only at the next question.
 - Gemini answers are read again. Gemini now serves a second page layout (`section[data-test-id="model-response"]`) without the old `message-content` element; since mid-December every answer in that layout failed as "no readable answer" and fell back to paid routes. Both layouts are read.
 - Gemini answers that "think" for more than two minutes are no longer cut off: while the stop button is still showing, the wait gets two more minutes.
 - Look-alike warnings no longer count source links printed side by side ("brand.aiwww.rival.com") or a domain run into the next word ("brand.aiWhat it does") as another company's domain. Use **Re-check past answers** to apply it to stored answers.

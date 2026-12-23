@@ -1,0 +1,41 @@
+# A free address for the team
+
+Gives a PrismGEO that runs on your computer the address `https://<your-project>.pages.dev`, without a domain, an open port or a paid plan.
+
+```
+browser → Cloudflare Access (login) → Pages project → connector Worker → VPC service → Tunnel → PrismGEO on your computer
+```
+
+- Only people your Access policy lets in get past the first step; PrismGEO then checks their signed pass and role itself.
+- The connector has no address of its own, and the Pages project refuses anything without a pass.
+- Data stays on your computer. When it is off, asleep or offline, people see a page that says so.
+
+Free limits when this was written (December 2026, check the current ones): 100,000 Worker requests a day, Access for up to 50 people. Workers VPC is in beta. One open page asks for changes about three times a minute while it is visible.
+
+## Set up
+
+You need a Cloudflare account, `cloudflared` and `npx wrangler login`. **Do the login (step 1) first**, so the address is never open.
+
+1. **Address and login.** `npx wrangler pages project create <your-project> --production-branch main`. In Zero Trust → Access → Applications add a self-hosted application for **both** `<your-project>.pages.dev` and `*.<your-project>.pages.dev` (the preview addresses), with a policy that allows your team's e-mail addresses. One-time PIN works without any identity provider. Note the application's audience tag and your team domain.
+2. **Tunnel and service.** In Zero Trust → Networks create a tunnel and run it with `cloudflared` as a service on the computer. It must use QUIC (outgoing UDP 7844). In Workers → Workers VPC add an HTTP service on that tunnel: host `127.0.0.1`, port `3333`. Note the service id.
+3. **Connector.** Put the service id into `connector/wrangler.jsonc`, then `npx wrangler deploy` in `connector/`.
+4. **Pages.** Put your project's name into `pages/wrangler.jsonc`, then `npx wrangler pages deploy --branch main` in `pages/`. In the project's settings set requests to **fail closed**, so nothing is served without the login check once a daily limit is reached.
+5. **PrismGEO.** In `.env`, then restart:
+
+   ```
+   PRISMGEO_URL=https://<your-project>.pages.dev
+   PRISMGEO_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com
+   PRISMGEO_ACCESS_AUD=<audience tag>
+   ```
+
+6. Open **People** on the computer itself and add everyone with a role. A person needs both: the Access policy and an entry here.
+
+## Check it
+
+- In a private window the address shows the Cloudflare login, also `https://anything.<your-project>.pages.dev`.
+- Someone allowed by Access but not in **People** gets "No access".
+- With PrismGEO stopped, the address says it is not reachable.
+
+To take the address offline at once, stop the tunnel or remove the Access policy. PrismGEO on the computer keeps working.
+
+Keep the computer awake: on a Mac, System Settings → Energy → "Prevent automatic sleeping when the display is off".
