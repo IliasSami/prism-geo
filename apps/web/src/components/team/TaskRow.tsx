@@ -19,7 +19,8 @@ export interface TaskView {
   target: Target;
   mayDelete: boolean;
 }
-export type TaskPatch = Partial<Pick<TaskView, "title" | "status" | "ownerEmail" | "due">>;
+/** `version`: the one an edit began with, when that is not the current one. */
+export type TaskPatch = Partial<Pick<TaskView, "title" | "status" | "ownerEmail" | "due" | "version">>;
 
 export function TaskRow({
   task: t,
@@ -36,7 +37,7 @@ export function TaskRow({
   onDelete: () => void;
   showTarget?: boolean;
 }) {
-  const [edit, setEdit] = useState<{ title: string; due: string } | null>(null);
+  const [edit, setEdit] = useState<{ title: string; due: string; version: number } | null>(null);
   const known = !t.ownerEmail || people.some((p) => p.email === t.ownerEmail);
   // Selects stay enabled while saving: disabling one drops keyboard focus out of the list
   return (
@@ -46,7 +47,9 @@ export function TaskRow({
           className="flex min-w-0 flex-1 flex-wrap items-center gap-2"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (await onChange({ title: edit.title, due: edit.due || null })) setEdit(null);
+            await onChange({ title: edit.title, due: edit.due || null, version: edit.version });
+            // Also when it was refused: the row then shows the current version, with the reason above
+            setEdit(null);
           }}
         >
           <div className="min-w-48 flex-1">
@@ -81,7 +84,7 @@ export function TaskRow({
             </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
-            <IconButton aria-label={`Edit task: ${t.title}`} onClick={() => setEdit({ title: t.title, due: t.due ?? "" })}>
+            <IconButton aria-label={`Edit task: ${t.title}`} onClick={() => setEdit({ title: t.title, due: t.due ?? "", version: t.version })}>
               <Pencil className="h-4 w-4" />
             </IconButton>
             {people.length > 1 && (

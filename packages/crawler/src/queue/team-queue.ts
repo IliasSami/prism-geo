@@ -76,9 +76,9 @@ export function spareRoom(engine: EngineName, brandId: string, now = Date.now())
   if (followUps.includes(engine)) return { room: 0, waiting: `${label}: the daily audit still needs it today` };
   const r = engineRoomVia(engine, brandId, now);
   const need = dailyAuditNeed();
-  if (r.room === 0 || need === 0) return { room: r.room, waiting: r.waiting };
+  if (r.room === 0 || need === 0 || r.from === "unlimited") return { room: r.room, waiting: r.waiting };
   let keep: number;
-  if (r.browser) {
+  if (r.from === "budget") {
     // The free budget counts the last 24 hours. The daily audit's own questions leave it at the pace
     // the next one asks, so only what it has not used in those 24 hours has to be kept back
     keep = Math.max(0, need - browserUseOf(engine, scheduledSince(freshSince(now)))) + BUFFER;
@@ -87,10 +87,11 @@ export function spareRoom(engine: EngineName, brandId: string, now = Date.now())
     // until the daily audit has run in this UTC day its whole need stays, then only its follow-ups'
     const keys = getSettings<ApiKeys>("byok_api_keys", {});
     const settings = getSettings<Record<string, unknown>>("engine_settings", {});
-    const ran = scheduledSince(`${new Date(now).toISOString().slice(0, 10)}T00:00:00.000Z`).length > 0;
-    keep = need * ENGINE_IDS.filter((e) => settings[e] !== false && apiRouteFor(e, keys) && (!ran || followUps.includes(e))).length;
+    const browserOnly = Array.isArray(settings.browserOnly) ? settings.browserOnly : [];
+    const ran = scheduledSince(`${new Date(now).toISOString().slice(0, 10)}T00:00:00.000Z`, false).length > 0;
+    keep = need * ENGINE_IDS.filter((e) => settings[e] !== false && !browserOnly.includes(e) && apiRouteFor(e, keys) && (!ran || followUps.includes(e))).length;
   }
-  const room = Math.max(0, r.room - keep);
+  const room = Math.min(r.room, Math.max(0, (r.left ?? r.room) - keep));
   return room ? { room, waiting: null } : { room: 0, waiting: `${label}: what is left is kept for the daily audit` };
 }
 
@@ -197,7 +198,7 @@ export async function runTeamQueue(now = Date.now(), execute: (o: CrawlBatchOpti
       else wait(r, why);
       continue;
     }
-    const claimed = moveRequest(r.id, ["queued"], { status: "running", batchId: null, payload: { ...r.payload, plan, waiting: undefined } }) as TeamRequest<AuditPayload> | undefined;
+    const claimed = moveRequest(r.id, ["queued"], { status: "running", batchId: null, payload: { ...r.payload, plan, waiting: undefined, yielded: undefined } }) as TeamRequest<AuditPayload> | undefined;
     if (!claimed) continue; // cancelled a moment ago
     const run = (current = { requestId: r.id, batchId: null as string | null, yielded: false });
     try {

@@ -92,7 +92,7 @@ const labelSchema = (what: string) =>
 
 /** A buyer question as text. */
 const promptTextSchema = z
-  .string({ error: "Each prompt must be text" })
+  .string({ error: "Each question must be text" })
   .trim()
   .min(LIMITS.promptMin, `Prompts need at least ${LIMITS.promptMin} characters`)
   .max(LIMITS.promptMax, `Prompts can be at most ${LIMITS.promptMax} characters`);
@@ -139,7 +139,7 @@ export const promptInputSchema = z.unknown().transform((value, ctx): PromptInput
         ? promptObjectSchema.safeParse(value)
         : null;
   if (!result) {
-    ctx.addIssue({ code: "custom", message: "Each prompt must be text or an object with a query" });
+    ctx.addIssue({ code: "custom", message: "Each question must be text or an object with a query" });
     return z.NEVER;
   }
   if (!result.success) {
@@ -150,7 +150,7 @@ export const promptInputSchema = z.unknown().transform((value, ctx): PromptInput
 });
 
 export const promptListSchema = z
-  .array(promptInputSchema, { error: "prompts must be a list" })
+  .array(promptInputSchema, { error: "The questions must be a list" })
   .min(1, "Add at least one prompt")
   .max(LIMITS.prompts, `At most ${LIMITS.prompts} prompts at a time`);
 

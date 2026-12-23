@@ -103,7 +103,7 @@ test("every role against every API route: exactly what the role table says", asy
     let ran = 0;
     const guarded = http.route("probe", async (_request: Request) => (ran++, Response.json({ ok: true })));
     for (const role of ROLE_IDS) {
-      const expected = needs === "signed_in" || roleCan(role, needs);
+      const expected = roleCan(role, needs);
       const before = ran;
       const res = await guarded(await remote(method, url, emailOf(role)));
       assert.equal(res.status, expected ? 200 : 403, `${role}: ${rule}`);
@@ -219,10 +219,8 @@ test("a person limited to some clients cannot see or reach another one", async (
   assert.notEqual((await status.GET(await remote("GET", "/api/crawl/status?batchId=batch-beta", emailOf("viewer")))).status, 404);
 
   const lead = db.addMember({ email: "lead2@northwind.test", name: "Lead", role: "seo_lead", brandIds: [alpha] });
-  const stop = await load("crawl/stop");
-  assert.equal((await stop.POST(await remote("POST", "/api/crawl/stop", lead.email, { batchId: "batch-beta" }))).status, 404);
-  const start = await load("crawl/start");
-  assert.equal((await start.POST(await remote("POST", "/api/crawl/start", lead.email, { brandId: beta }))).status, 404);
+  const requests = await load("requests");
+  assert.equal((await requests.POST(await remote("POST", "/api/requests", lead.email, { kind: "audit", brandId: beta }))).status, 404);
 });
 
 test("a guest without a client list sees no client", async () => {
@@ -287,11 +285,12 @@ test("people: add, refuse nonsense, protect yourself", async () => {
 test("the activity log records who did what, refusals included, and never what was sent", async () => {
   const competitors = await load("competitors");
   const lead = emailOf("seo_lead");
-  await competitors.POST(await remote("POST", "/api/competitors", lead, { brandId: alpha, name: "Gamma", domain: "gamma-secret.example" }));
+  const admin = emailOf("admin");
+  await competitors.POST(await remote("POST", "/api/competitors", admin, { brandId: alpha, name: "Gamma", domain: "gamma-secret.example" }));
   const settings = await load("settings");
   await settings.POST(await remote("POST", "/api/settings", lead, { apiKeys: { openai: "sk-secret" } }));
   const [refused, added] = db.listActivity(2);
-  assert.deepEqual([added.actorEmail, added.action, added.brandId, added.status], [lead, "Added a competitor", alpha, 200]);
+  assert.deepEqual([added.actorEmail, added.action, added.brandId, added.status], [admin, "Added a competitor", alpha, 200]);
   assert.deepEqual([refused.actorEmail, refused.action, refused.status], [lead, "Changed settings", 403]);
   assert.ok(!JSON.stringify(db.listActivity(100)).includes("secret"));
 });
@@ -310,7 +309,7 @@ test("Claude gets exactly the tools the person's role allows", async () => {
   }
   const limited = await route.POST(await remote("POST", "/api/mcp", "lead2@northwind.test", rpc("tools/list"), mcpHeaders));
   const names = ((await limited.json()) as { result: { tools: Array<{ name: string }> } }).result.tools.map((t) => t.name);
-  assert.ok(names.includes("start_crawl") && !names.includes("query_database"), "no free SQL for people limited to some clients");
+  assert.ok(names.includes("list_runs") && !names.includes("query_database"), "no free SQL for people limited to some clients");
 });
 
 test("Claude cannot call a tool the role lacks, or read another client", async () => {
@@ -336,6 +335,17 @@ test("through the team address the shared connector token is not enough; on this
   const res = await route.POST(local("POST", "/api/mcp", rpc("tools/list"), bearer));
   assert.equal(((await res.json()) as { result: { tools: unknown[] } }).result.tools.length, Object.keys(mcp.TOOL_PERMISSIONS).length);
   assert.equal((await route.POST(local("POST", "/api/mcp", rpc("tools/list"), mcpHeaders))).status, 401);
+});
+
+test("only admins control crawling and what is measured: every route and Claude tool that could", async () => {
+  for (const role of ROLE_IDS.filter((r) => r !== "admin")) for (const p of ["crawl.run", "tracking.manage"] as const) assert.equal(roleCan(role, p), false, `${role} ${p}`);
+  const closed = Object.keys(policy.API_RULES).filter((k) => /^(POST|PATCH|DELETE) \/api\/(crawl|autopilot|engines|prompts|competitors|capture|settings|actions|reanalyze|setup|brands$)/.test(k));
+  assert.ok(closed.length >= 15, closed.join());
+  for (const k of closed) for (const role of ROLE_IDS.filter((r) => r !== "admin")) assert.equal(roleCan(role, policy.API_RULES[k].needs), false, `${role}: ${k}`);
+  // The same routes for real, with a valid sign-in
+  for (const [url, body] of [["crawl/start", { brandId: alpha }], ["crawl/stop", { batchId: "x" }], ["capture", {}], ["prompts", { brandId: alpha, prompts: ["Where to buy shoes?"] }]] as const)
+    for (const role of ["founder", "seo_lead", "analyst"] as const) assert.equal((await (await load(url)).POST(await remote("POST", `/api/${url}`, emailOf(role), body))).status, 403, `${role} ${url}`);
+  for (const tool of ["start_crawl", "add_prompts", "set_prompt_active", "add_competitor", "calibrate_location"]) for (const role of ROLE_IDS.filter((r) => r !== "admin")) assert.equal(roleCan(role, mcp.TOOL_PERMISSIONS[tool]), false, `${role} ${tool}`);
 });
 
 test("admins can do everything and nobody else can manage people, settings or clients", () => {

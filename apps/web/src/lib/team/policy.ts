@@ -6,8 +6,7 @@ import type { Permission } from "@prismgeo/core";
  * (test/team-policy.test.ts fails until it is added).
  */
 export interface Rule {
-  /** Needed permission. "signed_in": anyone on the team. */
-  needs: Permission | "signed_in";
+  needs: Permission;
   /** Written to the activity log under this name. Leave out for plain reads. */
   log?: string;
   /** Judged by the person's own role, not the one they preview (so a preview can be ended). */
@@ -26,8 +25,9 @@ export const API_RULES: Record<string, Rule> = {
   "DELETE /api/brands": { needs: "clients.manage", log: "Deleted a client" },
   "POST /api/brands/active": { needs: "view.summary" },
   // The capture extension also sends its own token, checked in the route
-  "GET /api/capture/context": { needs: "signed_in" },
-  "POST /api/capture": { needs: "signed_in", log: "Saved a captured answer" },
+  // Answers taken on another computer would mix with the measured ones, so this is for admins too
+  "GET /api/capture/context": { needs: "settings.manage" },
+  "POST /api/capture": { needs: "settings.manage", log: "Saved a captured answer" },
   "GET /api/capture/token": { needs: "settings.manage" },
   "POST /api/capture/token": { needs: "settings.manage", log: "Replaced the capture token" },
   "GET /api/comments": { needs: "collab" },

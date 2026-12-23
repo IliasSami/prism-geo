@@ -4,7 +4,7 @@ import { useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Check, ChevronLeft, ChevronRight, Lock, PauseCircle, Pencil, PlayCircle, Plus, Search, Trash2, X } from "lucide-react";
 import { Badge, Button, Card, IconButton, Notice, cn, inputClass, textareaClass } from "@/components/ui";
-import { OfflineError, request } from "@/components/request";
+import { ConflictError, OfflineError, request } from "@/components/request";
 import { useCan } from "@/components/team/Access";
 import { DiscussButton } from "@/components/team/Discuss";
 import { LIMITS, questionLines, tooLongMessage } from "@/app/api/_lib/limits";
@@ -38,7 +38,7 @@ const humanize = (s: string) =>
 async function callApi(method: Method, body: unknown) {
   const res = await request("/api/prompts", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const data = await res.json().catch(() => ({}));
-  if (!res.ok) throw new Error(data.error || `Request failed (${res.status})`);
+  if (!res.ok) throw new (res.status === 409 ? ConflictError : Error)(data.error || `Request failed (${res.status})`);
   return data;
 }
 
@@ -128,7 +128,13 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
     run(editing.id, async () => {
       // What it was when editing began; the page may have been refreshed since
       const { before, ...change } = editing;
-      await call("PATCH", { ...change, expected: before });
+      try {
+        await call("PATCH", { ...change, expected: before });
+      } catch (err) {
+        // Someone else changed it: close the form, so the list shows their version
+        if (err instanceof ConflictError) setEditing(null);
+        throw err;
+      }
       setEditing(null);
       return "Question updated";
     });

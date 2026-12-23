@@ -76,13 +76,13 @@ beforeEach(() => {
 const runningBatches = () => (db.getRawDb().prepare("SELECT COUNT(*) AS n FROM crawl_batches WHERE status = 'running'").get() as { n: number }).n;
 const audit = (over: object = {}) => ({ kind: "audit", brandId: alpha, engines: ["gemini"], ...over });
 
-test("an analyst's audit waits for approval, a lead's goes to the queue, neither starts anything itself", async () => {
+test("an analyst's and a lead's audit wait for an admin, an admin's goes to the queue, neither starts anything itself", async () => {
   const asked = await api("POST", "/api/requests", "analyst", audit({ promptLimit: 2 }));
   assert.equal(asked.status, 200, JSON.stringify(asked.data));
   assert.deepEqual([asked.data.queued, asked.data.merged, asked.data.request.status, asked.data.request.payload.total], [false, false, "open", 2]);
   const lead = await api("POST", "/api/requests", "seo_lead", audit());
   // The two questions the analyst asked for are not asked twice
-  assert.deepEqual([lead.data.request.payload.total, lead.data.leftOut.requested], [2, 2]);
+  assert.deepEqual([lead.data.queued, lead.data.request.status, lead.data.request.payload.total, lead.data.leftOut.requested], [false, "open", 2, 2]);
   const admin = await api("POST", "/api/requests", "admin", audit({ engines: ["chatgpt"], promptLimit: 1 }));
   assert.deepEqual([admin.data.queued, admin.data.request.status], [true, "queued"]);
   assert.equal(runningBatches(), 0);
@@ -157,7 +157,7 @@ test("a suggested question is added once, by whoever may, and never twice", asyn
   assert.equal(same.data.merged, true);
   const { id } = s.data.request;
   assert.equal((await api("PATCH", "/api/requests", "content", { id, action: "approve" })).status, 403);
-  const both = await Promise.all([api("PATCH", "/api/requests", "seo_lead", { id, action: "approve" }), api("PATCH", "/api/requests", "admin", { id, action: "approve" })]);
+  const both = await Promise.all([api("PATCH", "/api/requests", "root", { id, action: "approve" }), api("PATCH", "/api/requests", "admin", { id, action: "approve" })]);
   assert.deepEqual(both.map((r) => r.status).sort(), [200, 409]);
   const count = db.getRawDb().prepare("SELECT COUNT(*) AS n FROM prompts WHERE query_text = ?").get(text) as { n: number };
   assert.equal(count.n, 1);
@@ -169,7 +169,7 @@ test("a suggested competitor tracked in the meantime is not added again and stay
   const c = { kind: "competitor", brandId: alpha, name: "Contoso", domain: "https://www.contoso.example/shop" };
   const { id } = (await api("POST", "/api/requests", "content", c)).data.request;
   assert.equal((await api("POST", "/api/requests", "analyst", c)).data.merged, true);
-  assert.equal((await api("POST", "/api/competitors", "seo_lead", { brandId: alpha, name: "Contoso", domain: "contoso.example" })).status, 200);
+  assert.equal((await api("POST", "/api/competitors", "root", { brandId: alpha, name: "Contoso", domain: "contoso.example" })).status, 200);
   assert.equal((await api("PATCH", "/api/requests", "admin", { id, action: "approve" })).status, 409);
   assert.equal(db.getRequest(id)!.status, "open");
   assert.equal((await api("PATCH", "/api/requests", "admin", { id, action: "decline", note: "Tracked already" })).data.request.note, "Tracked already");
@@ -257,7 +257,7 @@ test("a kept report never changes, and only the right people keep or delete one"
 });
 
 test("a change based on an outdated page is refused instead of undoing someone's work", async () => {
-  assert.equal((await api("PATCH", "/api/prompts", "seo_lead", { brandId: alpha, id: "a3", active: false, expected: { active: true } })).status, 200);
+  assert.equal((await api("PATCH", "/api/prompts", "root", { brandId: alpha, id: "a3", active: false, expected: { active: true } })).status, 200);
   assert.equal((await api("PATCH", "/api/prompts", "admin", { brandId: alpha, id: "a3", active: false, expected: { active: true } })).status, 409);
   assert.equal((await api("PATCH", "/api/prompts", "admin", { brandId: alpha, id: "a3", active: true })).status, 200, "scripts without the check work as before");
 });

@@ -112,7 +112,7 @@ interface ScheduleState {
   /** Brand id -> today's follow-up slices for rate-limited engines. */
   followUps?: Record<string, FollowUp>;
   /** The audits this schedule started in the last two days: what they asked is told apart from everything else. */
-  batches?: Array<{ id: string; at: string }>;
+  batches?: Array<{ id: string; at: string; followUp?: boolean }>;
 }
 
 /**
@@ -145,13 +145,14 @@ function updateState(fn: (s: ScheduleState) => ScheduleState): void {
 }
 
 /** Remembers an audit the schedule started (see scheduledSince). */
-function noteBatch(id: string): void {
+function noteBatch(id: string, followUp = false): void {
   const keep = new Date(Date.now() - 48 * 3_600_000).toISOString();
-  updateState((s) => ({ ...s, batches: [...(s.batches ?? []).filter((b) => b.at >= keep), { id, at: new Date().toISOString() }] }));
+  updateState((s) => ({ ...s, batches: [...(s.batches ?? []).filter((b) => b.at >= keep), { id, at: new Date().toISOString(), ...(followUp && { followUp }) }] }));
 }
 
-/** Audits the schedule started since `since` (ISO). */
-export const scheduledSince = (since: string): string[] => (getSettings<ScheduleState>(STATE_KEY, {}).batches ?? []).filter((b) => b.at >= since).map((b) => b.id);
+/** Audits the schedule started since `since` (ISO), with or without its follow-ups. */
+export const scheduledSince = (since: string, followUps = true): string[] =>
+  (getSettings<ScheduleState>(STATE_KEY, {}).batches ?? []).filter((b) => b.at >= since && (followUps || !b.followUp)).map((b) => b.id);
 
 let running = false;
 
@@ -210,7 +211,7 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
           promptIdsByEngine: stalestPromptIdsByEngine(brandId, followEngines, perDay),
           engines: followEngines,
           sampleSize,
-          onStarted: noteBatch,
+          onStarted: (id) => noteBatch(id, true),
         });
         scheduleFollowUp(brandId, batchId, f.count + 1);
       } catch (err) {

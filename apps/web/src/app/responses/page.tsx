@@ -116,7 +116,7 @@ export default async function ResponsesPage({
         <NoAnswers latest={getLatestAudit(brand.id)} icon={<MessageSquare className="h-5 w-5" />} what="This page" />
       ) : (
         <ResponsesClient
-          key={params.id ?? "list"}
+          key={`${brandId}:${params.id ?? "list"}`}
           linked={linkedRow ? toRun(linkedRow) : null}
           discussions={can(actor, "collab") ? discussionCounts(brandId, "answer") : {}}
           runs={runs}

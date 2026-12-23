@@ -1,5 +1,8 @@
 /**
- * Roles and what each may do. The server checks these on every page, API route and MCP tool;
+ * Roles and what each may do. Only admins control what is asked and when (crawl.run,
+ * tracking.manage, settings.manage): audits run on one computer, with its accounts and limits, so
+ * one person in charge keeps them free of duplicates. Everyone else asks or suggests.
+ * The server checks these on every page, API route and MCP tool;
  * the dashboard also uses them to hide what a person cannot open. No database access here, so
  * the same list serves the server and the browser.
  */
@@ -36,8 +39,8 @@ export const ROLES: Record<Role, { label: string; description: string; permissio
   decision_maker: { label: "Decision maker", description: "Results, gaps and sources; comments and suggests", permissions: ["view.summary", "view.insights", "collab", "tracking.suggest"] },
   seo_lead: {
     label: "SEO/GEO lead",
-    description: "Runs the programme: questions, competitors and audits",
-    permissions: ["view.summary", "view.insights", "view.answers", "view.engines", "view.spend", "collab", "tracking.suggest", "crawl.request", "data.export", "tracking.manage", "crawl.run"],
+    description: "All results and spending; asks for audits, suggests what to track",
+    permissions: ["view.summary", "view.insights", "view.answers", "view.engines", "view.spend", "collab", "tracking.suggest", "crawl.request", "data.export"],
   },
   analyst: {
     label: "Analyst",

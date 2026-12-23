@@ -68,7 +68,7 @@ export const PATCH = route("prompts PATCH", async (request: Request) => {
   }
   const sqlite = getRawDb();
   const current = sqlite.prepare("SELECT query_text, active, intent_type FROM prompts WHERE id = ? AND brand_id = ?").get(id, brand.id) as { query_text: string; active: number; intent_type: string } | undefined;
-  if (!current) return jsonError("That prompt does not exist for this client (reload the page)", 404);
+  if (!current) return jsonError("That question does not exist for this client (reload the page)", 404);
   if (
     expected &&
     ((expected.active !== undefined && expected.active !== (current.active === 1)) ||
@@ -90,7 +90,7 @@ export const PATCH = route("prompts PATCH", async (request: Request) => {
       );
     }
     if (sqlite.prepare("SELECT 1 FROM prompts WHERE brand_id = ? AND lower(query_text) = lower(?) AND id <> ?").get(brand.id, queryText, id)) {
-      return jsonError("That prompt is already tracked", 409);
+      return jsonError("That question is already tracked", 409);
     }
     sets.push("query_text = ?");
     values.push(queryText);
@@ -122,8 +122,8 @@ export const DELETE = route("prompts DELETE", async (request: Request) => {
   if (!resolved.ok) return resolved.response;
   closeStaleBatches();
   if (getRawDb().prepare("SELECT 1 FROM crawl_batches WHERE brand_id = ? AND status = 'running'").get(resolved.brand.id)) {
-    return jsonError("An audit is running for this client. Pause the prompt now, or delete it once the audit has finished.", 409);
+    return jsonError("An audit is running for this client. Pause the question now, or delete it once the audit has finished.", 409);
   }
   const res = getRawDb().prepare("DELETE FROM prompts WHERE id = ? AND brand_id = ?").run(parsed.data.id, resolved.brand.id);
-  return res.changes ? NextResponse.json({ success: true }) : jsonError("That prompt does not exist for this client (reload the page)", 404);
+  return res.changes ? NextResponse.json({ success: true }) : jsonError("That question does not exist for this client (reload the page)", 404);
 });

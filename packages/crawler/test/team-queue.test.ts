@@ -204,7 +204,7 @@ function held(kind = "stopped", begin = true) {
 test("an allowance of keys is kept for the daily audit until it has run that day (UTC)", () => {
   setSettings("engine_settings", { mode: "byok", ...Object.fromEntries(["chatgpt", "perplexity", "gemini", "copilot", "google_aio"].map((e) => [e, false])) });
   setSettings("byok_api_keys", { dataforseo: "a:b" });
-  setSettings("crawler_settings", { scheduleEnabled: true, scheduleHour: 9, scheduleTimeZone: "UTC", schedulePromptsPerDay: 15, paidDailyLimitUsd: 100 });
+  setSettings("crawler_settings", { scheduleEnabled: true, scheduleHour: 9, scheduleTimeZone: "UTC", schedulePromptsPerDay: 15, paidDailyLimitUsd: 0.2 });
   const before = spareRoom("google_ai_mode", "b1", noon).room;
   setSettings("schedule_state", { lastRunDate: "2026-11-02", batches: [{ id: "daily", at: "2026-11-02T09:00:00.000Z" }] });
   const after = spareRoom("google_ai_mode", "b1", noon).room;
@@ -286,4 +286,28 @@ test("a request that keeps getting answers is not given up; questions held for a
   assert.equal(audit(r.id).status, "queued");
   await runTeamQueue(noon + 18 * day, fake(() => true));
   assert.equal(audit(r.id).status, "failed");
+});
+
+test("yesterday's follow-up after midnight UTC does not release today's allowance; a large one is shared all day", () => {
+  setSettings("engine_settings", { mode: "byok", ...Object.fromEntries(["perplexity", "gemini", "copilot", "google_aio", "google_ai_mode"].map((e) => [e, false])) });
+  setSettings("byok_api_keys", { dataforseo: "a:b" });
+  const settings = { scheduleEnabled: true, scheduleHour: 23, scheduleTimeZone: "UTC", schedulePromptsPerDay: 40 };
+  setSettings("crawler_settings", { ...settings, paidDailyLimitUsd: 0.1 });
+  setSettings("schedule_state", { lastRunDate: "2026-11-01", batches: [{ id: "f", at: "2026-11-02T01:00:00.000Z", followUp: true }] });
+  assert.equal(spareRoom("chatgpt", "b1", noon).room, 0);
+  setSettings("crawler_settings", { ...settings, paidDailyLimitUsd: 100 });
+  assert.equal(spareRoom("chatgpt", "b1", noon).room, 50);
+  setSettings("byok_api_keys", {});
+});
+
+test("made way once, stopped by hand later: it stays stopped", async () => {
+  const { BatchRunningError } = await import("../src/queue/crawler-orchestrator");
+  const r = ask({ gemini: ["p1"] });
+  await runTeamQueue(noon, async () => {
+    yieldTeamAudit();
+    throw new BatchRunningError("busy");
+  });
+  assert.equal(audit(r.id).status, "queued");
+  await runTeamQueue(noon, fake(() => false, "stopped"));
+  assert.equal(audit(r.id).status, "cancelled");
 });

@@ -15,7 +15,7 @@ export function useAction() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const run = async (fn: () => Promise<unknown>): Promise<boolean> => {
-    if (busy) return false;
+    if (busy) return setError("The last change was still being saved. Make this one again."), false;
     setBusy(true);
     setError(null);
     let reached = true;

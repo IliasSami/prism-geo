@@ -242,7 +242,8 @@ How it is enforced:
 What the team gets, by role:
 
 - **Today**: decisions waiting for you, your tasks, the state of the audits, the main numbers and what changed. Open pages update by themselves.
-- **Requests**: anyone allowed to can suggest questions and competitors, or ask for an audit; someone in charge approves. The same suggestion is not listed twice, and questions answered in the last 24 hours or already in another request are left out.
+- **Requests**: anyone allowed to can suggest questions and competitors, or ask for an audit; an admin approves. The same suggestion is not listed twice, and questions answered in the last 24 hours or already in another request are left out.
+- **Only admins control the crawling**: starting, stopping and approving audits, the question and competitor lists, engines, keys, sign-ins, schedule and hand-captured answers. Everything runs on the one computer PrismGEO is on; nobody else installs or runs anything.
 - **Audits asked for by the team never disturb the daily one.** They wait in a queue, stop an hour before the daily audit or its follow-ups, keep back the free and paid allowance it needs, and go on afterwards.
 - **Tasks and comments** on a question, an answer or a source, and **Reports** kept as they were on a day.
 

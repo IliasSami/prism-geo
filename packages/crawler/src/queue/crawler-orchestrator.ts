@@ -780,6 +780,13 @@ export class CrawlerOrchestrator {
             });
             await cooling;
           }
+          // Stopped while it cooled down: that says nothing new about the engine
+          if (paused && stopRequests.has(batchId)) {
+            stopped = { kind: "stopped", message: "Not run: the audit was stopped" };
+            skipped++;
+            await recordFailure({ engine, promptId: prompt.id, kind: "stopped", message: stopped.message }, { quiet: true });
+            return;
+          }
           if (paused) {
             skipped++;
             await recordFailure(
@@ -903,6 +910,7 @@ export class CrawlerOrchestrator {
                 if (kind !== "no_answer" && kind !== "error") throw firstErr;
                 console.warn(`[CrawlerOrchestrator] Retrying ${engine} once after ${kind}: ${(firstErr as Error).message}`);
                 await pause();
+                if (stopRequests.has(batchId)) throw firstErr;
                 engineResult = await runEngine();
               }
             }
@@ -1051,7 +1059,7 @@ export class CrawlerOrchestrator {
         const stopReason = stopped as { kind: RunFailure["kind"] } | null;
         if (skipped > 0) console.warn(`[CrawlerOrchestrator] ${engine}: ${skipped} runs not attempted (${stopReason?.kind || "still blocked after cool-downs"})`);
         // Still blocked after the in-audit cool-downs: the next audits leave the browser route alone for a while
-        if (paused && !viaApi && !browserCoolingDown(engine)) recordBrowserBlock(engine, `${ENGINES[engine].label} still blocked after ${cooldownsUsed} cool-down(s)`);
+        if (paused && !viaApi && !stopRequests.has(batchId) && !browserCoolingDown(engine)) recordBrowserBlock(engine, `${ENGINES[engine].label} still blocked after ${cooldownsUsed} cool-down(s)`);
       };
 
       // Each engine catches its own errors, so the batch always closes after every engine has finished

@@ -92,8 +92,11 @@ export function engineRoom(engine: EngineName, brandId: string, now = Date.now()
   return { room, waiting };
 }
 
-/** engineRoom; `browser` is true when the room is the free browser's daily budget, not a key's allowance. */
-export function engineRoomVia(engine: EngineName, brandId: string, now = Date.now()): { room: number; waiting: string | null; browser?: boolean } {
+/**
+ * engineRoom, with what the room comes from: the free browser's daily budget, a browser without one
+ * (fast pacing), or keys, whose allowance today (`left`, before the cap per audit) engines share.
+ */
+export function engineRoomVia(engine: EngineName, brandId: string, now = Date.now()): { room: number; waiting: string | null; from?: "budget" | "unlimited" | "keys"; left?: number } {
   const settings = getSettings<{ mode?: string; keysFirst?: string[]; browserOnly?: string[] }>("engine_settings", {});
   const hybrid = settings.mode !== "byok" && settings.mode !== "stealth";
   const keysFirst = hybrid && Array.isArray(settings.keysFirst) && settings.keysFirst.includes(engine);
@@ -117,7 +120,7 @@ export function engineRoomVia(engine: EngineName, brandId: string, now = Date.no
   // Key routes size the slice for AI Mode (no browser route), in "keys only" mode, while the browser
   // rests after a block, and once the browser's free daily budget is used. Sizing these by the
   // browser budget started empty audits every few minutes.
-  const keyRoom = (): { room: number; waiting: string | null } => {
+  const keyRoom = (): { room: number; waiting: string | null; from?: "keys"; left?: number } => {
     const kinds = apiRoutesFor(engine, keys).map((r) => r.kind);
     let quota = 0;
     if (kinds.includes("serpapi")) {
@@ -126,9 +129,9 @@ export function engineRoomVia(engine: EngineName, brandId: string, now = Date.no
     }
     if (kinds.includes("gemini")) quota = Math.max(quota, PAID_SLICE); // the free tier has its own per-minute limits
     const hasPaid = kinds.some((k) => k !== "serpapi" && k !== "gemini");
-    const paid = Math.min(PAID_SLICE, paidAnswersLeftToday(kinds, new Date(now)));
-    const room = Math.min(PAID_SLICE, quota + paid);
-    if (room > 0) return { room, waiting: null };
+    const left = quota + paidAnswersLeftToday(kinds, new Date(now));
+    const room = Math.min(PAID_SLICE, left);
+    if (room > 0) return { room, waiting: null, from: "keys", left };
     const free = kinds.includes("serpapi") ? "today's SerpApi share" : "today's free allowance";
     const empty = kinds.includes("dataforseo") ? paidRouteEmpty("dataforseo", new Date(now)) : null;
     if (empty) return { room: 0, waiting: `${label}: ${free} is used and the DataForSEO balance is empty (top it up at app.dataforseo.com); continues tomorrow or after a top-up` };
@@ -142,7 +145,7 @@ export function engineRoomVia(engine: EngineName, brandId: string, now = Date.no
   if (day?.window === "day") return route ? keyRoom() : { room: 0, waiting: `${label} reached its safe daily limit; continues tomorrow` };
   // The hourly cap is handled inside the audit (it waits); what is left of the day decides the slice
   const left = budgetLeftToday(engine, signedIn, now);
-  return { room: Number.isFinite(left) ? left : PAID_SLICE, waiting: null, ...(Number.isFinite(left) && { browser: true }) };
+  return { room: Number.isFinite(left) ? left : PAID_SLICE, waiting: null, from: Number.isFinite(left) ? "budget" : "unlimited" };
 }
 
 /** Turns the autopilot on or off; its status says so at once (the next step follows within minutes). */

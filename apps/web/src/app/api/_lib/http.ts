@@ -43,7 +43,6 @@ function logActivity(actor: Actor, action: string, brandId: string | null, statu
 }
 
 function allowed(actor: Actor, rule: Rule): boolean {
-  if (rule.needs === "signed_in") return true;
   return can(rule.realRole ? { ...actor, role: actor.realRole } : actor, rule.needs);
 }
 

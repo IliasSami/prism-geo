@@ -30,7 +30,7 @@ const drafts = new Map<string, Draft>();
 /** Comments and tasks about one question, answer or source. */
 export function DiscussPanel({ kind, id, brandId }: { kind: TargetKind; id: string; brandId?: string }) {
   const router = useRouter();
-  const draftKey = `${kind}:${id}`;
+  const draftKey = `${brandId ?? ""}:${kind}:${id}`;
   const { version } = useLiveCounts();
   const team = useViewer()?.team;
   const [data, setData] = useState<Discussion | null>(null);
@@ -59,9 +59,15 @@ export function DiscussPanel({ kind, id, brandId }: { kind: TargetKind; id: stri
     void load();
   }, [load, version]);
 
+  /** Forgets what was sent at once, also when the panel is closed before this has finished. */
+  const sent = (part: keyof Draft) => {
+    const d = drafts.get(draftKey);
+    if (d) drafts.set(draftKey, { ...d, [part]: part === "body" ? "" : null });
+  };
+
   /** Runs a change, then shows the result here and in the page behind. */
   const change = async (fn: () => Promise<unknown>): Promise<boolean> => {
-    if (busy) return false;
+    if (busy) return setError("The last change was still being saved. Make this one again."), false;
     setBusy(true);
     setError(null);
     let reached = true;
@@ -101,7 +107,10 @@ export function DiscussPanel({ kind, id, brandId }: { kind: TargetKind; id: stri
             className="mb-3 space-y-3 rounded-lg border border-zinc-200 p-3"
             onSubmit={async (e) => {
               e.preventDefault();
-              if (await change(() => send("POST", "/api/tasks", { brandId, target, title: task.title, ownerEmail: task.ownerEmail || null, due: task.due || null }))) setTask(null);
+              if (await change(async () => {
+                await send("POST", "/api/tasks", { brandId, target, title: task.title, ownerEmail: task.ownerEmail || null, due: task.due || null });
+                sent("task");
+              })) setTask(null);
             }}
           >
             <Field label="What has to be done" htmlFor="task-title">
@@ -170,7 +179,10 @@ export function DiscussPanel({ kind, id, brandId }: { kind: TargetKind; id: stri
           className="space-y-2"
           onSubmit={async (e) => {
             e.preventDefault();
-            if (body.trim() && (await change(() => send("POST", "/api/comments", { brandId, target, body })))) setBody("");
+            if (body.trim() && (await change(async () => {
+                await send("POST", "/api/comments", { brandId, target, body });
+                sent("body");
+              }))) setBody("");
           }}
         >
           <textarea aria-label="Write a comment" placeholder={team ? "Write a comment for the team" : "Write a note"} rows={3} maxLength={4000} className={textareaClass} value={body} onChange={(e) => setBody(e.target.value)} />

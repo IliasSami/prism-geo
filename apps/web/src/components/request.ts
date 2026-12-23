@@ -24,3 +24,6 @@ export async function request(url: string, init?: RequestInit): Promise<Response
     throw new OfflineError();
   }
 }
+
+/** The server refused a change because someone else was first (409). */
+export class ConflictError extends Error {}
