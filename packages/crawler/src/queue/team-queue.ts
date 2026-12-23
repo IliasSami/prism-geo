@@ -23,7 +23,7 @@ const NOT_ASKED = new Set(["stopped", "budget_reached", "api_budget_reached", "c
 /** After a slice without a single answer, how long before the next try. */
 const EMPTY_PAUSE_MS = 60 * 60_000;
 /** Free questions kept unused beyond the daily audit's own, so small shifts in time never cost it one. */
-const BUFFER = 10;
+const BUFFER = 5;
 
 type Plan = Record<string, string[]>;
 type AuditRequest = TeamRequest<AuditPayload>;

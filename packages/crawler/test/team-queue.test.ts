@@ -136,17 +136,17 @@ test("the next daily audit's share of the free budget is kept back", () => {
   setSettings("crawler_settings", { scheduleEnabled: true, scheduleHour: 9, scheduleTimeZone: "UTC", schedulePromptsPerDay: 30 });
   setSettings("schedule_state", { lastRunDate: "2026-11-02" });
   assert.equal(dailyAuditNeed(), 30);
-  // Logged-out Gemini: 50 a day. Nothing asked yet: 30 for the daily audit, 10 in reserve
-  assert.equal(spareRoom("gemini", "b1", noon).room, 10);
+  // Logged-out Gemini: 50 a day. Nothing asked yet: 30 for the daily audit, 5 in reserve
+  assert.equal(spareRoom("gemini", "b1", noon).room, 15);
   // What the team asked does not count as the daily audit's share: it cannot use it up bit by bit
-  for (const id of ids.slice(0, 10)) answer("gemini", id, noon - 3_600_000);
+  for (const id of ids.slice(0, 15)) answer("gemini", id, noon - 3_600_000);
   assert.equal(spareRoom("gemini", "b1", noon).room, 0);
   sqlite.exec("DELETE FROM prompt_runs");
   sqlite.prepare("INSERT INTO crawl_batches (id, brand_id, status, created_at, finished_at) VALUES ('daily', 'b1', 'completed', ?, ?)").run(new Date(noon).toISOString(), new Date(noon).toISOString());
   setSettings("schedule_state", { lastRunDate: "2026-11-02", batches: [{ id: "daily", at: new Date(noon - 3_600_000).toISOString() }] });
   for (const id of ids.slice(0, 30)) answer("gemini", id, noon - 3_600_000, "daily");
-  assert.equal(spareRoom("gemini", "b1", noon).room, 10, "the daily audit's own questions are already counted");
-  for (const id of ids.slice(30)) answer("gemini", id, noon - 3_600_000);
+  assert.equal(spareRoom("gemini", "b1", noon).room, 15, "the daily audit's own questions are already counted");
+  for (const id of [...ids.slice(30), ...ids.slice(0, 5)]) answer("gemini", id, noon - 3_600_000);
   const none = spareRoom("gemini", "b1", noon);
   assert.equal(none.room, 0);
   assert.match(none.waiting!, /kept for the daily audit/);
