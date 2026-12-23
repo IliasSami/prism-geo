@@ -1,11 +1,12 @@
 import { NextResponse } from "next/server";
-import crypto from "node:crypto";
 import { z } from "zod";
 import { getRawDb } from "@prismgeo/db";
 import { closeStaleBatches } from "@prismgeo/crawler";
 import { jsonError, parseBody, route } from "../_lib/http";
 import { resolveBrand } from "../_lib/brand";
-import { LIMITS, brandIdSchema, dedupePrompts, idSchema, intentSchema, personaSchema, promptListSchema } from "../_lib/validate";
+import { noteDetail } from "../../../lib/team/actor";
+import { CHANGED_MEANWHILE, addPrompts } from "../_lib/tracking";
+import { LIMITS, brandIdSchema, idSchema, intentSchema, personaSchema, promptListSchema } from "../_lib/validate";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +29,8 @@ const patchSchema = z.strictObject({
     .optional(),
   intentType: intentSchema.optional(),
   personaDimension: personaSchema.optional(),
+  // What the page showed before the change; refused when it is no longer true
+  expected: z.strictObject({ active: z.boolean().optional(), queryText: z.string().optional(), intentType: z.string().optional() }).optional(),
 });
 
 const deleteSchema = z.strictObject({ brandId: brandIdSchema, id: idSchema("Prompt id") });
@@ -43,22 +46,9 @@ export const POST = route("prompts POST", async (request: Request) => {
   const resolved = resolveBrand(request, parsed.data.brandId);
   if (!resolved.ok) return resolved.response;
   const { brand } = resolved;
-  const sqlite = getRawDb();
-  const existing = (sqlite.prepare("SELECT query_text AS q FROM prompts WHERE brand_id = ?").all(brand.id) as Array<{ q: string }>).map((r) => r.q);
-  const { unique, duplicates } = dedupePrompts(parsed.data.prompts, existing);
-
-  const insert = sqlite.prepare("INSERT INTO prompts (id, brand_id, query_text, intent_type, persona_dimension, active) VALUES (?, ?, ?, ?, ?, 1)");
-  sqlite.exec("BEGIN IMMEDIATE");
-  try {
-    for (const p of unique) {
-      insert.run(`prm-${crypto.randomBytes(6).toString("hex")}`, brand.id, p.queryText, p.intentType ?? parsed.data.intent ?? "category", p.personaDimension ?? parsed.data.persona ?? "buyer");
-    }
-    sqlite.exec("COMMIT");
-  } catch (err) {
-    sqlite.exec("ROLLBACK");
-    throw err;
-  }
-  return NextResponse.json({ success: true, brandId: brand.id, added: unique.length, skipped: duplicates.length, duplicates });
+  const { added, duplicates } = addPrompts(brand, parsed.data.prompts, parsed.data.intent, parsed.data.persona);
+  noteDetail(`${added} added`);
+  return NextResponse.json({ success: true, brandId: brand.id, added, skipped: duplicates.length, duplicates });
 });
 
 /**
@@ -72,13 +62,22 @@ export const PATCH = route("prompts PATCH", async (request: Request) => {
   const resolved = resolveBrand(request, parsed.data.brandId);
   if (!resolved.ok) return resolved.response;
   const { brand } = resolved;
-  const { id, active, queryText, intentType, personaDimension } = parsed.data;
+  const { id, active, queryText, intentType, personaDimension, expected } = parsed.data;
   if (active === undefined && queryText === undefined && intentType === undefined && personaDimension === undefined) {
     return jsonError("Nothing to update: send active, queryText, intentType or personaDimension", 400);
   }
   const sqlite = getRawDb();
-  const current = sqlite.prepare("SELECT query_text FROM prompts WHERE id = ? AND brand_id = ?").get(id, brand.id) as { query_text: string } | undefined;
-  if (!current) return jsonError("That prompt does not exist for this client (reload the page)", 404);
+  const current = sqlite.prepare("SELECT query_text, active, intent_type FROM prompts WHERE id = ? AND brand_id = ?").get(id, brand.id) as { query_text: string; active: number; intent_type: string } | undefined;
+  if (!current) return jsonError("That question does not exist for this client (reload the page)", 404);
+  if (
+    expected &&
+    ((expected.active !== undefined && expected.active !== (current.active === 1)) ||
+      (expected.queryText !== undefined && expected.queryText !== current.query_text) ||
+      (expected.intentType !== undefined && expected.intentType !== current.intent_type))
+  ) {
+    return jsonError(CHANGED_MEANWHILE, 409);
+  }
+  noteDetail(active === undefined ? "edited" : active ? "resumed" : "paused");
 
   const sets: string[] = [];
   const values: Array<string | number> = [];
@@ -91,7 +90,7 @@ export const PATCH = route("prompts PATCH", async (request: Request) => {
       );
     }
     if (sqlite.prepare("SELECT 1 FROM prompts WHERE brand_id = ? AND lower(query_text) = lower(?) AND id <> ?").get(brand.id, queryText, id)) {
-      return jsonError("That prompt is already tracked", 409);
+      return jsonError("That question is already tracked", 409);
     }
     sets.push("query_text = ?");
     values.push(queryText);
@@ -123,8 +122,8 @@ export const DELETE = route("prompts DELETE", async (request: Request) => {
   if (!resolved.ok) return resolved.response;
   closeStaleBatches();
   if (getRawDb().prepare("SELECT 1 FROM crawl_batches WHERE brand_id = ? AND status = 'running'").get(resolved.brand.id)) {
-    return jsonError("An audit is running for this client. Pause the prompt now, or delete it once the audit has finished.", 409);
+    return jsonError("An audit is running for this client. Pause the question now, or delete it once the audit has finished.", 409);
   }
   const res = getRawDb().prepare("DELETE FROM prompts WHERE id = ? AND brand_id = ?").run(parsed.data.id, resolved.brand.id);
-  return res.changes ? NextResponse.json({ success: true }) : jsonError("That prompt does not exist for this client (reload the page)", 404);
+  return res.changes ? NextResponse.json({ success: true }) : jsonError("That question does not exist for this client (reload the page)", 404);
 });

@@ -16,6 +16,7 @@ export function Drawer({
   open,
   onClose,
   title,
+  label = "Answer details",
   subtitle,
   children,
   footer,
@@ -23,6 +24,8 @@ export function Drawer({
   open: boolean;
   onClose: () => void;
   title: ReactNode;
+  /** What the scrolling part holds, for screen readers. */
+  label?: string;
   subtitle?: ReactNode;
   children: ReactNode;
   footer?: ReactNode;
@@ -97,7 +100,7 @@ export function Drawer({
             <X className="h-4 w-4" />
           </IconButton>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4" tabIndex={0} role="region" aria-label="Answer details">
+        <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 py-4" tabIndex={0} role="region" aria-label={label}>
           {children}
         </div>
         {footer && <div className="border-t border-zinc-100 px-5 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))]">{footer}</div>}

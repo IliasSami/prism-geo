@@ -3,6 +3,7 @@ import type { ReactNode } from "react";
 import { Check, ArrowRight, AlertTriangle, BarChart3 } from "lucide-react";
 import { Card, EmptyState, LinkButton, Meter, Notice, buttonClass, cn, engineLabel, formatWhen } from "@/components/ui";
 import { RunAuditButton } from "@/components/CrawlModal";
+import { Can } from "@/components/team/Access";
 import type { Rate } from "@/lib/report";
 import type { EngineView, LatestAudit } from "./engine-state";
 
@@ -58,9 +59,11 @@ export function EngineIssues({ views }: { views: EngineView[] }) {
       tone={trouble.some((v) => v.state === "blocked" || v.state === "not_set_up") ? "danger" : "warning"}
       title={`${trouble.length === 1 ? "1 engine needs" : `${trouble.length} engines need`} attention`}
       action={
-        <Link href="/engines" className={buttonClass("secondary", "sm")}>
-          Engines <ArrowRight className="h-4 w-4" aria-hidden />
-        </Link>
+        <Can do="view.engines">
+          <Link href="/engines" className={buttonClass("secondary", "sm")}>
+            Engines <ArrowRight className="h-4 w-4" aria-hidden />
+          </Link>
+        </Can>
       }
     >
       <ul className="mt-1 space-y-1 text-sm">
@@ -88,9 +91,11 @@ export function LastAuditFailed({ latest }: { latest: LatestAudit | null }) {
       tone={held ? "warning" : "danger"}
       title={held ? `Your last audit (${formatWhen(latest.at)}) was held back for today's allowances` : `Your last audit (${formatWhen(latest.at)}) got no answers`}
       action={
-        <Link href="/engines" className={buttonClass("secondary", "sm")}>
-          See why <ArrowRight className="h-4 w-4" aria-hidden />
-        </Link>
+        <Can do="view.engines">
+          <Link href="/engines" className={buttonClass("secondary", "sm")}>
+            See why <ArrowRight className="h-4 w-4" aria-hidden />
+          </Link>
+        </Can>
       }
     >
       {r ? (
@@ -125,9 +130,11 @@ export function NoAnswers({ latest, icon, what }: { latest: LatestAudit | null; 
         action={
           <div className="flex flex-wrap justify-center gap-2">
             {failed && (
-              <LinkButton href="/engines" variant="primary">
-                See how to fix <ArrowRight className="h-4 w-4" aria-hidden />
-              </LinkButton>
+              <Can do="view.engines">
+                <LinkButton href="/engines" variant="primary">
+                  See how to fix <ArrowRight className="h-4 w-4" aria-hidden />
+                </LinkButton>
+              </Can>
             )}
             <RunAuditButton label={failed ? "Run again" : "Run an audit"} variant={failed ? "secondary" : "primary"} />
           </div>
@@ -157,9 +164,11 @@ export function FirstRunChecklist({
       title: "Add the competitors to compare against",
       detail: counts.competitors > 0 ? `${counts.competitors} tracked` : "Name and website of each rival",
       action: (
-        <LinkButton href="/settings?tab=competitors">
-          Add competitors <ArrowRight className="h-4 w-4" aria-hidden />
-        </LinkButton>
+        <Can do="tracking.manage">
+          <LinkButton href="/settings?tab=competitors">
+            Add competitors <ArrowRight className="h-4 w-4" aria-hidden />
+          </LinkButton>
+        </Can>
       ),
     },
     {
@@ -167,9 +176,11 @@ export function FirstRunChecklist({
       title: "Add the questions your buyers ask AI assistants",
       detail: counts.prompts > 0 ? `${counts.prompts} active ${counts.prompts === 1 ? "question" : "questions"}` : "Written the way a buyer would type them",
       action: (
-        <LinkButton href="/prompts">
-          Add questions <ArrowRight className="h-4 w-4" aria-hidden />
-        </LinkButton>
+        <Can do="tracking.manage">
+          <LinkButton href="/prompts">
+            Add questions <ArrowRight className="h-4 w-4" aria-hidden />
+          </LinkButton>
+        </Can>
       ),
     },
     {
@@ -184,14 +195,18 @@ export function FirstRunChecklist({
           : "Every run failed. See Engines for the reason, then run it again."
         : "Start small: 10 questions, asked once each, takes a few minutes.",
       action: enginesOff ? (
-        <LinkButton href="/settings?tab=engines" variant="primary">
-          Switch engines on <ArrowRight className="h-4 w-4" aria-hidden />
-        </LinkButton>
+        <Can do="settings.manage">
+          <LinkButton href="/settings?tab=engines" variant="primary">
+            Switch engines on <ArrowRight className="h-4 w-4" aria-hidden />
+          </LinkButton>
+        </Can>
       ) : tried ? (
         <div className="flex flex-wrap gap-2">
-          <LinkButton href="/engines" variant="primary">
-            See how to fix <ArrowRight className="h-4 w-4" aria-hidden />
-          </LinkButton>
+          <Can do="view.engines">
+            <LinkButton href="/engines" variant="primary">
+              See how to fix <ArrowRight className="h-4 w-4" aria-hidden />
+            </LinkButton>
+          </Can>
           <RunAuditButton label="Run again" variant="secondary" />
         </div>
       ) : (

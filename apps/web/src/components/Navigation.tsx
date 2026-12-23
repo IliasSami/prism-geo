@@ -3,31 +3,45 @@
 import { useState, useEffect, useRef } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Users, Target, Link2, MessageSquareText, ListChecks, Cpu, Settings, Menu, X, BookOpen, ChevronDown } from "lucide-react";
+import { LayoutDashboard, Users, Target, Link2, MessageSquareText, ListChecks, Cpu, Settings, Menu, X, BookOpen, ChevronDown, UserCog, Sun, Inbox, ListTodo, FileText, LogOut } from "lucide-react";
+import type { Permission } from "@prismgeo/core";
+import { ROLES } from "@prismgeo/core";
+import { useViewer } from "./team/Access";
+import { useLiveCounts } from "./team/Live";
 import { BrandSwitcher } from "./BrandSwitcher";
 import { LogoMark } from "./brand/Logo";
 
 /**
- * Five decision pages plus setup. Labels are the page titles. Old URLs (/sov, /competitors,
+ * Shared work, five decision pages, and setup. Labels are the page titles. Old URLs (/sov, /competitors,
  * /fan-out, /brand) redirect, see next.config.
  */
-export const navigationGroups = [
+export const navigationGroups: Array<{ title: string; items: Array<{ label: string; href: string; icon: typeof Users; needs: Permission; teamOnly?: boolean }> }> = [
+  {
+    title: "Work",
+    items: [
+      { label: "Today", href: "/today", icon: Sun, needs: "collab" },
+      { label: "Tasks", href: "/tasks", icon: ListTodo, needs: "collab" },
+      { label: "Requests", href: "/requests", icon: Inbox, needs: "tracking.suggest", teamOnly: true },
+      { label: "Reports", href: "/reports", icon: FileText, needs: "view.summary" },
+    ],
+  },
   {
     title: "Insights",
     items: [
-      { label: "Overview", href: "/", icon: LayoutDashboard },
-      { label: "Competitors", href: "/visibility", icon: Users },
-      { label: "Gaps", href: "/opportunities", icon: Target },
-      { label: "Sources", href: "/citations", icon: Link2 },
-      { label: "Answers", href: "/responses", icon: MessageSquareText },
+      { label: "Overview", href: "/", icon: LayoutDashboard, needs: "view.summary" },
+      { label: "Competitors", href: "/visibility", icon: Users, needs: "view.summary" },
+      { label: "Gaps", href: "/opportunities", icon: Target, needs: "view.insights" },
+      { label: "Sources", href: "/citations", icon: Link2, needs: "view.insights" },
+      { label: "Answers", href: "/responses", icon: MessageSquareText, needs: "view.answers" },
     ],
   },
   {
     title: "Setup",
     items: [
-      { label: "Prompts", href: "/prompts", icon: ListChecks },
-      { label: "Engines", href: "/engines", icon: Cpu },
-      { label: "Settings", href: "/settings", icon: Settings },
+      { label: "Questions", href: "/prompts", icon: ListChecks, needs: "view.insights" },
+      { label: "Engines", href: "/engines", icon: Cpu, needs: "view.engines" },
+      { label: "Settings", href: "/settings", icon: Settings, needs: "settings.manage" },
+      { label: "People", href: "/team", icon: UserCog, needs: "team.manage" },
     ],
   },
 ];
@@ -44,12 +58,18 @@ function PendingBar() {
 }
 
 /** Pages that show one client's data; before the first client exists they have nothing to show. */
-const NEEDS_CLIENT = new Set(["/", "/visibility", "/opportunities", "/citations", "/responses", "/prompts"]);
+const NEEDS_CLIENT = new Set(["/", "/visibility", "/opportunities", "/citations", "/responses", "/prompts", "/today", "/tasks", "/requests", "/reports"]);
 
 function NavLinks({ pathname, onNavigate, hasClient }: { pathname: string; onNavigate?: () => void; hasClient: boolean }) {
+  const viewer = useViewer();
+  const permissions = viewer?.permissions ?? [];
+  const live = useLiveCounts();
+  const waiting: Record<string, { n: number; what: string }> = { "/requests": { n: live.decisions, what: "waiting for your decision" }, "/tasks": { n: live.tasks, what: "assigned to you" } };
+  // Pages the role does not open are left out, and so is a group with none left
+  const groups = navigationGroups.map((g) => ({ ...g, items: g.items.filter((i) => permissions.includes(i.needs) && (!i.teamOnly || viewer?.team)) })).filter((g) => g.items.length);
   return (
     <div className="space-y-5">
-      {!hasClient && (
+      {!hasClient && permissions.includes("clients.manage") && (
         <p className="rounded-lg bg-zinc-100 px-2.5 py-2 text-xs text-zinc-600">
           Add your first client to open these pages.{" "}
           <Link href="/setup" onClick={onNavigate} className="font-medium text-accent-700 hover:underline">
@@ -57,7 +77,7 @@ function NavLinks({ pathname, onNavigate, hasClient }: { pathname: string; onNav
           </Link>
         </p>
       )}
-      {navigationGroups.map((group) => (
+      {groups.map((group) => (
         <div key={group.title}>
           <div className="px-2.5 pb-1.5 text-xs font-medium text-zinc-500">{group.title}</div>
           <ul className="space-y-0.5">
@@ -85,6 +105,12 @@ function NavLinks({ pathname, onNavigate, hasClient }: { pathname: string; onNav
                   >
                     <item.icon className={`h-4 w-4 shrink-0 transition-colors ${isActive ? "text-accent-600" : "text-zinc-500 group-hover:text-zinc-700"}`} aria-hidden />
                     {item.label}
+                    {waiting[item.href]?.n > 0 && (
+                      <span className="ml-auto rounded-full bg-accent-100 px-1.5 text-xs font-medium text-accent-800 tabular">
+                        {waiting[item.href].n}
+                        <span className="sr-only"> {waiting[item.href].what}</span>
+                      </span>
+                    )}
                     <PendingBar />
                   </Link>
                 </li>
@@ -97,9 +123,15 @@ function NavLinks({ pathname, onNavigate, hasClient }: { pathname: string; onNav
   );
 }
 
+/** The team starts at Today; someone working alone starts at the results. */
+const useHome = () => {
+  const viewer = useViewer();
+  return viewer?.team && viewer.permissions.includes("collab") ? "/today" : "/";
+};
+
 function Logo() {
   return (
-    <Link href="/" className="flex min-h-9 items-center gap-2 rounded-lg text-zinc-900" aria-label="PrismGEO home">
+    <Link href={useHome()} className="flex min-h-9 items-center gap-2 rounded-lg text-zinc-900" aria-label="PrismGEO home">
       <LogoMark className="h-7 w-7" />
       <span className="text-md font-semibold tracking-tight">
         Prism<span className="text-zinc-500">GEO</span>
@@ -121,6 +153,8 @@ export function Navigation({
   mobileActions?: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const viewer = useViewer();
+  const home = useHome();
   const [mobileOpen, setMobileOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -165,12 +199,24 @@ export function Navigation({
 
   const footer = (
     <div className="flex items-center justify-between px-2.5 text-xs text-zinc-500">
-      <span>Self-hosted · MIT</span>
+      {viewer?.remote ? (
+        <span className="min-w-0">
+          <span className="block truncate font-medium text-zinc-700">{viewer.name}</span>
+          <span className="block truncate">{ROLES[viewer.role].label}</span>
+        </span>
+      ) : (
+        <span>Self-hosted · MIT</span>
+      )}
+      {viewer?.remote && (
+        <a href="/cdn-cgi/access/logout" className="tap-target ml-auto inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-zinc-200/60 hover:text-zinc-700" aria-label="Sign out" title="Sign out">
+          <LogOut className="h-4 w-4" aria-hidden />
+        </a>
+      )}
       <a
         href="https://github.com/IliasSami/prism-geo"
         target="_blank"
         rel="noreferrer"
-        className="tap-target inline-flex h-9 w-9 items-center justify-center rounded-lg hover:bg-zinc-200/60 hover:text-zinc-700"
+        className="tap-target inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-zinc-200/60 hover:text-zinc-700"
         aria-label="PrismGEO documentation on GitHub"
       >
         <BookOpen className="h-4 w-4" aria-hidden />
@@ -192,7 +238,7 @@ export function Navigation({
           >
             <Menu className="h-5 w-5" aria-hidden />
           </button>
-          <Link href="/" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-zinc-900" aria-label="PrismGEO home">
+          <Link href={home} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-zinc-900" aria-label="PrismGEO home">
             <LogoMark className="h-6 w-6" />
           </Link>
           {brandName ? (

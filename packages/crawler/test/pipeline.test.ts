@@ -279,3 +279,12 @@ test("a Google block rests the browser route across audits instead of searching 
   assert.equal(report.aioVsOrganic.brand.ranksTop10, 1);
   assert.equal(report.aioVsOrganic.brand.averagePosition, 4);
 });
+
+test("a page nested to hang a parser is skipped quickly; a normal one is read", async () => {
+  const { pageTextFromHtml } = await import("../src/queue/crawler-orchestrator");
+  const started = Date.now();
+  for (const html of ["<ul><li>".repeat(3000) + "x", "<div>".repeat(200_000) + "<p>x</p>"]) assert.equal(pageTextFromHtml(html), "");
+  assert.ok(pageTextFromHtml("<ul><li>".repeat(150) + "x".repeat(1_000_000)).length < 8_000_000, "repeated text is capped");
+  assert.ok(Date.now() - started < 10_000);
+  assert.equal(pageTextFromHtml(`${"<div>".repeat(60)}<nav><p>Menu</p></nav><h1>Shoes</h1><p>Two  <b>pairs</b></p><ul><li>Red</li></ul>`), "Shoes\n\nTwo pairs\n\nRed");
+});

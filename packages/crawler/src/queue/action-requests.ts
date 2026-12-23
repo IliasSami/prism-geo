@@ -255,13 +255,13 @@ export function personWaitMs(): number {
  * (false), for at most `ms`. While a window is still open for the engine it is not done yet: the
  * crawler cannot use a profile that window holds.
  */
-export async function waitForPerson(id: string, ms: number, opts: { pollMs?: number; windowOpen?: () => boolean } = {}): Promise<boolean> {
+export async function waitForPerson(id: string, ms: number, opts: { pollMs?: number; windowOpen?: () => boolean; stopped?: () => boolean } = {}): Promise<boolean> {
   const until = Date.now() + ms;
   for (;;) {
     const status = getActionRequest(id)?.status;
     if (!status || status === "dismissed") return false;
     if ((status === "ready" || status === "resolved") && !opts.windowOpen?.()) return true;
-    if (Date.now() >= until) return false;
+    if (Date.now() >= until || opts.stopped?.()) return false;
     await new Promise((r) => setTimeout(r, Math.min(opts.pollMs ?? 2000, until - Date.now())));
   }
 }

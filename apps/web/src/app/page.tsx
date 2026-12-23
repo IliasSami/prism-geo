@@ -1,10 +1,13 @@
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
+import { requirePage } from "@/lib/team/page";
 import { ArrowRight, Download, Lightbulb } from "lucide-react";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { buildReport, findOpportunities } from "@/lib/report";
 import { Badge, Card, CardHeader, EntityBadge, Notice, PageHeader, Stat, buttonClass, engineLabel, entityOf, formatWhen, meterScale, plural } from "@/components/ui";
+import { can } from "@/lib/team/actor";
+import { Can, CanLink } from "@/components/team/Access";
 import { EngineIssues, FirstRunChecklist, LastAuditFailed, RateMeter, ScaleNote } from "@/components/insights/parts";
 import { setupCounts } from "@/components/insights/data";
 import { getEngineViews, getLatestAudit } from "@/components/insights/engine-state";
@@ -17,6 +20,7 @@ const linkCls = "tap-target inline-flex h-9 items-center gap-1 text-sm font-medi
 
 /** Overview: where the brand stands in AI answers today and the few things to do next. */
 export default async function OverviewPage() {
+  const actor = await requirePage("view.summary");
   const brand = await activeBrandFromCookies();
   // Fresh install: no client workspace yet, send the user through onboarding
   if (!brand) redirect("/setup");
@@ -29,7 +33,7 @@ export default async function OverviewPage() {
       <div className="space-y-6">
         <PageHeader title="Overview" description={`How often AI assistants name and cite ${brand.name}, measured from their real answers.`} />
         <FirstRunChecklist brandName={brand.name} counts={setupCounts(brand.id)} latest={latest} enginesOff={views.every((v) => !v.enabled)} />
-        <EngineIssues views={views} />
+        {can(actor, "view.engines") && <EngineIssues views={views} />}
       </div>
     );
   }
@@ -63,7 +67,7 @@ export default async function OverviewPage() {
       />
 
       <LastAuditFailed latest={latest} />
-      <EngineIssues views={views} />
+      {can(actor, "view.engines") && <EngineIssues views={views} />}
 
       {report.totalAnswers === 0 && (
         <Notice tone="info" title="Only branded questions have answers so far">
@@ -76,7 +80,7 @@ export default async function OverviewPage() {
           tone="warning"
           title={`Some answers mix ${brand.name} up with ${report.brandAccuracy.lookalikeDomains.map((d) => d.domain).slice(0, 2).join(" and ")}`}
           action={
-            report.brandAccuracy.examples[0] ? (
+            can(actor, "view.answers") && report.brandAccuracy.examples[0] ? (
               <Link
                 // The most common look-alike domain finds the mixed-up answers themselves (search covers answer text)
                 href={`/responses?q=${encodeURIComponent(report.brandAccuracy.lookalikeDomains[0]?.domain || report.brandAccuracy.examples[0].prompt.slice(0, 120))}`}
@@ -128,13 +132,13 @@ export default async function OverviewPage() {
         <Stat
           label="Your site cited"
           value={you.cited.n ? `${you.cited.pct}%` : "–"}
-          href="/citations"
+          href={can(actor, "view.insights") ? "/citations" : undefined}
           hint={you.cited.n ? `${you.cited.hits} of ${you.cited.n} answers that show sources` : "No captured answers showed sources"}
         />
         <Stat
           label="Questions you lead"
           value={measured.length ? `${leading} / ${measured.length}` : "–"}
-          href="/opportunities"
+          href={can(actor, "view.insights") ? "/opportunities" : undefined}
           hint="Named at least as often as any competitor"
         />
         <Stat
@@ -197,9 +201,11 @@ export default async function OverviewPage() {
           <CardHeader
             title="Biggest gaps"
             actions={
-              <Link href="/opportunities" className={linkCls}>
-                All gaps <ArrowRight className="h-4 w-4" aria-hidden />
-              </Link>
+              <Can do="view.insights">
+                <Link href="/opportunities" className={linkCls}>
+                  All gaps <ArrowRight className="h-4 w-4" aria-hidden />
+                </Link>
+              </Can>
             }
           />
           {gaps.length === 0 ? (
@@ -230,9 +236,11 @@ export default async function OverviewPage() {
           title="Most-cited sites"
           description="Coverage on third-party sites puts you in front of the engines"
           actions={
-            <Link href="/citations" className={linkCls}>
-              All sources <ArrowRight className="h-4 w-4" aria-hidden />
-            </Link>
+            <Can do="view.insights">
+              <Link href="/citations" className={linkCls}>
+                All sources <ArrowRight className="h-4 w-4" aria-hidden />
+              </Link>
+            </Can>
           }
         />
         {sites.length === 0 ? (
@@ -242,9 +250,9 @@ export default async function OverviewPage() {
             {sites.map((s) => (
               <li key={s.domain} className="flex items-center justify-between gap-3 px-5 py-2.5">
                 <span className="flex min-w-0 items-center gap-2">
-                  <Link href={`/citations?view=domains&q=${encodeURIComponent(s.domain)}`} className="inline-flex min-h-9 min-w-0 items-center truncate font-medium text-zinc-900 hover:text-accent-700">
+                  <CanLink do="view.insights" href={`/citations?view=domains&q=${encodeURIComponent(s.domain)}`} className="inline-flex min-h-9 min-w-0 items-center truncate font-medium text-zinc-900 hover:text-accent-700">
                     {s.domain}
-                  </Link>
+                  </CanLink>
                   <EntityBadge entity={entityOf(s)} />
                 </span>
                 <span className="shrink-0 text-sm text-zinc-500 tabular">{plural(s.answers, "answer")}</span>

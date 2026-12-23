@@ -4,7 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { Plus, Trash2, Check, RefreshCw, Sparkles } from "lucide-react";
 import { Button, Card, CardHeader, EmptyState, IconButton, Notice, cn, engineLabel, inputClass } from "@/components/ui";
 import { cleanDomain, cleanedHint, domainError } from "@/components/domain";
-import { NOT_RUNNING } from "./request";
+import { notRunning } from "./request";
 
 interface Competitor {
   id: string;
@@ -67,7 +67,7 @@ export default function CompetitorsPanel({ brandId }: { brandId?: string }) {
       await load();
       if (method !== "PATCH") loadSuggestions();
     } catch {
-      setMessage({ ok: false, text: NOT_RUNNING, at: key });
+      setMessage({ ok: false, text: notRunning(), at: key });
     } finally {
       setBusy(null);
     }
@@ -87,7 +87,7 @@ export default function CompetitorsPanel({ brandId }: { brandId?: string }) {
         at: "recheck",
       });
     } catch {
-      setMessage({ ok: false, text: NOT_RUNNING, at: "recheck" });
+      setMessage({ ok: false, text: notRunning(), at: "recheck" });
     } finally {
       setBusy(null);
     }
@@ -185,7 +185,7 @@ export default function CompetitorsPanel({ brandId }: { brandId?: string }) {
                       size="sm"
                       aria-label={`Save ${c.name}`}
                       disabled={!changed || Boolean(err) || busy !== null}
-                      onClick={() => send("PATCH", { id: c.id, ...d, domain: cleanDomain(d.domain) }, `${d.name} updated`, c.id)}
+                      onClick={() => send("PATCH", { id: c.id, ...d, domain: cleanDomain(d.domain), expected: { name: c.name, domain: c.domain, aliases: c.aliases } }, `${d.name} updated`, c.id)}
                       className={cn(!changed && "md:invisible", !changed && "hidden md:inline-flex")}
                     >
                       <Check className="h-4 w-4" aria-hidden /> Save

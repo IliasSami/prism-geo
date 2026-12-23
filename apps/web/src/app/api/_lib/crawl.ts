@@ -128,7 +128,7 @@ export function startCrawl(
   // Paused prompts are not crawled, so they do not count toward the batch size either
   const activePrompts = (sqlite.prepare("SELECT COUNT(*) AS n FROM prompts WHERE brand_id = ? AND active = 1").get(brand.id) as { n: number }).n;
   if (activePrompts === 0) {
-    return { ok: false, status: 400, body: { error: "This client has no active questions. Add some on the Prompts page first." } };
+    return { ok: false, status: 400, body: { error: "This client has no active questions. Add some on the Questions page first." } };
   }
 
   const savedSample = Number(getSettings<Record<string, unknown>>("crawler_settings", {}).sampleSize);

@@ -212,14 +212,40 @@ Everything PrismGEO knows is in `data/`: the database `prismgeo.db`, plus `brows
 
 ## Security model
 
-PrismGEO is a single-user, self-hosted tool. **It has no login.** Anyone who can reach the dashboard can read every client's data, change API keys and start crawls. So:
+PrismGEO is self-hosted and starts as a single-user tool **without a login**: anyone who can reach the dashboard can read every client's data, change API keys and start crawls. Turn on [team login](#team-login) before sharing it. In both cases:
 
 - **Localhost by default.** `pnpm start`, `pnpm dev` and the compose file listen on `127.0.0.1` only.
 - **Host allowlist.** The server answers only to `localhost`, `127.0.0.1`, `[::1]`, the host in `PRISMGEO_URL` and the names in `PRISMGEO_ALLOWED_HOSTS`; any other `Host` or `X-Forwarded-Host` gets `421`. This stops DNS-rebinding attacks from web pages you visit. `0.0.0.0` is never accepted as a host name.
 - **Same-origin JSON writes.** API calls that change data must be `application/json` from the dashboard's own origin; other pages cannot submit forms to it.
 - **Expose it only behind authentication.** To reach PrismGEO from other machines, set `PRISMGEO_HOST=0.0.0.0` (or publish the Docker port) **and** put a reverse proxy with authentication in front (basic auth, OAuth proxy, Tailscale, Cloudflare Access...), then add its host name to `PRISMGEO_ALLOWED_HOSTS`.
-- **The MCP endpoint** (`/api/mcp`) is the exception: it is protected by its own random token so a tunnel can reach it. Anyone with the token can read your data and start crawls; if it leaks, rotate it with `sqlite3 data/prismgeo.db "DELETE FROM system_settings WHERE key = 'mcp_connector_token'"` (a new one is created on next use). Prefer the `Authorization: Bearer` header; a token in the URL (`?token=`, needed for claude.ai) ends up in proxy and tunnel logs.
+- **The MCP endpoint** (`/api/mcp`) is the exception: without team login it is protected by its own random token so a tunnel can reach it. Anyone with the token can read your data and start crawls; if it leaks, rotate it with `sqlite3 data/prismgeo.db "DELETE FROM system_settings WHERE key = 'mcp_connector_token'"` (a new one is created on next use). Prefer the `Authorization: Bearer` header; a token in the URL (`?token=`, needed for claude.ai) ends up in proxy and tunnel logs.
 - **Secrets at rest.** API keys, the proxy password and the connector token are stored unencrypted in `data/prismgeo.db`, and signed-in sessions in `data/browser-profiles/`. Keep `data/` private (it is git-ignored and excluded from Docker builds) and treat backups as secrets.
+
+### Team login
+
+Several people can use one PrismGEO through [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/), which signs them in; PrismGEO stores no passwords.
+
+1. Put the dashboard behind a Cloudflare Tunnel with an Access application, and keep `PRISMGEO_HOST=127.0.0.1`. No domain of your own? [deploy/team-gateway](deploy/team-gateway/README.md) gives it a free `<name>.pages.dev` address.
+2. Set `PRISMGEO_ACCESS_TEAM_DOMAIN` (like `example.cloudflareaccess.com`), `PRISMGEO_ACCESS_AUD` (the application's audience tag) and add the public host name to `PRISMGEO_ALLOWED_HOSTS`. Restart.
+3. On the computer PrismGEO runs on, open **People** and add each person with a role and, if you like, only some clients.
+
+How it is enforced:
+
+- PrismGEO verifies the signed pass Access adds to each request (signature, issuer, audience, expiry). A plain e-mail header is never trusted.
+- The role is checked on the server for every page, API route and MCP tool; anything without a rule is refused. Removing or changing a person applies to their next request.
+- Requests made on the computer itself keep full access without signing in. Requests that came through Cloudflare never count as local. If `PRISMGEO_HOST` is not a loopback address (Docker), nothing counts as local: name the first admins in `PRISMGEO_ADMIN_EMAILS`.
+- Through the public address the MCP endpoint needs the person's sign-in and offers only the tools their role allows; the shared connector token works on the computer itself only.
+- If only one of the two Access variables is set, remote requests are refused.
+- People and the activity log are in `data/team.db`, separate from the main database. The normal backup does not include it: use **Settings → Data → Team data** as well.
+- If requests arrive through the team address while no login is configured, they are refused.
+
+What the team gets, by role:
+
+- **Today**: decisions waiting for you, your tasks, the state of the audits, the main numbers and what changed. Open pages update by themselves.
+- **Requests**: anyone allowed to can suggest questions and competitors, or ask for an audit; an admin approves. The same suggestion is not listed twice, and questions answered in the last 24 hours or already in another request are left out.
+- **Only admins control the crawling**: starting, stopping and approving audits, the question and competitor lists, engines, keys, sign-ins, schedule and hand-captured answers. Everything runs on the one computer PrismGEO is on; nobody else installs or runs anything.
+- **Audits asked for by the team never disturb the daily one.** They wait in a queue, stop an hour before the daily audit or its follow-ups, keep back the free and paid allowance it needs, and go on afterwards.
+- **Tasks and comments** on a question, an answer or a source, and **Reports** kept as they were on a day.
 
 Report vulnerabilities privately; see [SECURITY.md](SECURITY.md).
 

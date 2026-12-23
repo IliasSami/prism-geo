@@ -4,7 +4,7 @@ import { useEffect, useId, useRef, useState, useSyncExternalStore } from "react"
 import { Bell } from "lucide-react";
 import { Badge, Button, cn, plural } from "./ui";
 import { LocalTime } from "./LocalTime";
-import { NOT_RUNNING } from "./request";
+import { notRunning } from "./request";
 
 /** One step only a person can take, as GET /api/actions returns it. */
 interface Action {
@@ -157,7 +157,7 @@ export function ActionBell({ compact = false }: { compact?: boolean }) {
       if (!res.ok) setError(((await res.json().catch(() => null)) as { error?: string } | null)?.error || "That did not work. Try again.");
       await loadActions();
     } catch {
-      setError(NOT_RUNNING);
+      setError(notRunning());
     } finally {
       setBusy(null);
     }

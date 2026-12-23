@@ -1,6 +1,6 @@
 {
   "name": "prism-geo-monorepo",
-  "version": "1.0.0-beta.5",
+  "version": "1.0.0-beta.6",
   "private": true,
   "description": "PrismGEO: track how AI assistants name your brand (self-hosted, open source)",
   "scripts": {
@@ -27,7 +27,7 @@
     "typescript": "^5.9.2",
     "@eslint/eslintrc": "^3.3.7",
     "eslint": "^9.39.5",
-    "eslint-config-next": "15.5.29"
+    "eslint-config-next": "15.5.31"
   },
   "engines": {
     "node": ">=22.13"
@@ -39,7 +39,9 @@
       "cross-spawn": "^7.1.1",
       "postcss": "^8.5.23",
       "postcss-selector-parser": "^6.1.5",
-      "parse5": "^8.1.1"
+      "parse5": "^8.1.1",
+      "hono": "^4.13.26",
+      "@hono/node-server": "^2.1.6"
     },
     "ignoredBuiltDependencies": [
       "unrs-resolver"

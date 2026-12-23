@@ -2,6 +2,8 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { CaptureRejectedError, CrawlerOrchestrator, MANUAL_ENGINES } from "@prismgeo/crawler";
 import { jsonError, parseBody, route } from "../_lib/http";
+import { findBrand } from "../_lib/brand";
+import { noteBrand } from "../../../lib/team/actor";
 import { requireCaptureToken } from "../_lib/capture-auth";
 
 export const dynamic = "force-dynamic";
@@ -30,6 +32,8 @@ export const POST = route("capture", async (request: Request) => {
   if (denied) return denied;
   const parsed = await parseBody(request, captureSchema);
   if (!parsed.ok) return parsed.response;
+  if (!findBrand(parsed.data.brandId)) return jsonError("That client does not exist (it may have been deleted)", 404);
+  noteBrand(parsed.data.brandId);
   try {
     const result = await CrawlerOrchestrator.storeManualCapture(parsed.data);
     console.log(`[Capture] ${parsed.data.engine} answer saved for "${result.promptText.slice(0, 60)}" (${result.mentions.length} tracked companies)`);

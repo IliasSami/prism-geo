@@ -5,7 +5,7 @@ import { LogIn, LogOut, Loader2, Plus, RefreshCw, ShieldCheck } from "lucide-rea
 import { ENGINES } from "@prismgeo/core";
 import { Badge, Button, Card, CardHeader, Notice, cn, inputClass } from "./ui";
 import { formatLocal } from "./LocalTime";
-import { NOT_RUNNING } from "./request";
+import { notRunning } from "./request";
 
 interface SessionStatus {
   engine: string;
@@ -89,7 +89,7 @@ export default function EngineSessionsPanel({ enabled }: { enabled?: Record<stri
       const res = await fetch("/api/engines/sessions", { method, headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
       if (!res.ok) setError((await res.json().catch(() => ({}))).error || "Request failed");
     } catch {
-      setError(NOT_RUNNING);
+      setError(notRunning());
     } finally {
       setPending(null);
       setTimeout(load, 600);

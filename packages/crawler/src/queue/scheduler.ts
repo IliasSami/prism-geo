@@ -1,7 +1,8 @@
 import { ENGINE_IDS } from "@prismgeo/core";
 import { getActiveBrand, getRawDb, getSettings, setSettings } from "@prismgeo/db";
 import { runPendingCalibration } from "./calibrate";
-import { runAutopilot } from "./autopilot";
+import { engineRoomVia, runAutopilot } from "./autopilot";
+import { runTeamQueue, yieldTeamAudit } from "./team-queue";
 import { CrawlerOrchestrator, BatchRunningError, recoverInterruptedBatches, type EngineName } from "./crawler-orchestrator";
 
 /**
@@ -110,6 +111,8 @@ interface ScheduleState {
   brands?: Record<string, string>;
   /** Brand id -> today's follow-up slices for rate-limited engines. */
   followUps?: Record<string, FollowUp>;
+  /** The audits this schedule started in the last two days: what they asked is told apart from everything else. */
+  batches?: Array<{ id: string; at: string; followUp?: boolean }>;
 }
 
 /**
@@ -141,6 +144,16 @@ function updateState(fn: (s: ScheduleState) => ScheduleState): void {
   setSettings(STATE_KEY, fn(getSettings<ScheduleState>(STATE_KEY, {})));
 }
 
+/** Remembers an audit the schedule started (see scheduledSince). */
+function noteBatch(id: string, followUp = false): void {
+  const keep = new Date(Date.now() - 48 * 3_600_000).toISOString();
+  updateState((s) => ({ ...s, batches: [...(s.batches ?? []).filter((b) => b.at >= keep), { id, at: new Date().toISOString(), ...(followUp && { followUp }) }] }));
+}
+
+/** Audits the schedule started since `since` (ISO), with or without its follow-ups. */
+export const scheduledSince = (since: string, followUps = true): string[] =>
+  (getSettings<ScheduleState>(STATE_KEY, {}).batches ?? []).filter((b) => b.at >= since && (followUps || !b.followUp)).map((b) => b.id);
+
 let running = false;
 
 /**
@@ -165,6 +178,8 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
     ([, f]) => f.date === local.date && f.count < FOLLOW_UPS_PER_DAY && Date.parse(f.next) <= now.getTime()
   );
   if (state.lastRunDate === local.date && dueFollowUps.length === 0) return;
+  // Never next to an audit the team asked for: it stops after its current question, this starts then
+  if (yieldTeamAudit()) return;
 
   running = true;
   try {
@@ -173,8 +188,8 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
     const engines = ALL_ENGINES.filter((e) => engineSettings[e] !== false);
     const perDay = Math.min(200, Math.max(1, Number(settings.schedulePromptsPerDay ?? 15)));
     const sampleSize = Math.min(5, Math.max(1, Number(settings.sampleSize ?? 1)));
-    const scheduleFollowUp = (brandId: string, batchId: string | null, count: number) => {
-      const blocked = batchId ? blockedEnginesOf(batchId).filter((e) => (engines as string[]).includes(e)) : [];
+    const scheduleFollowUp = (brandId: string, batchId: string | null, count: number, waiting: string[] = []) => {
+      const blocked = [...new Set([...waiting, ...(batchId ? blockedEnginesOf(batchId).filter((e) => (engines as string[]).includes(e)) : [])])];
       updateState((s) => {
         const followUps = { ...(s.followUps || {}) };
         if (blocked.length === 0 || count >= FOLLOW_UPS_PER_DAY) delete followUps[brandId];
@@ -183,6 +198,9 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
       });
     };
 
+    /** Looks again after the usual gap; counts as one of the day's follow-ups, so it ends as before. */
+    const postpone = (brandId: string, f: FollowUp, waiting: string[]) => scheduleFollowUp(brandId, null, f.count + 1, waiting);
+
     // Follow-up slices for engines that were rate-limited earlier today
     for (const [brandId, f] of dueFollowUps) {
       const followEngines = engines.filter((e) => f.engines.includes(e));
@@ -190,14 +208,22 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
         scheduleFollowUp(brandId, null, FOLLOW_UPS_PER_DAY);
         continue;
       }
+      // Allowances still used up: an audit now would ask nothing and be listed as failed
+      const ready = followEngines.filter((e) => engineRoomVia(e, brandId, now.getTime()).room > 0);
+      if (ready.length === 0) {
+        postpone(brandId, f, followEngines);
+        continue;
+      }
       try {
         const batchId = await CrawlerOrchestrator.executeBatch({
           brandId,
-          promptIdsByEngine: stalestPromptIdsByEngine(brandId, followEngines, perDay),
-          engines: followEngines,
+          promptIdsByEngine: stalestPromptIdsByEngine(brandId, ready, perDay),
+          engines: ready,
           sampleSize,
+          onStarted: (id) => noteBatch(id, true),
         });
-        scheduleFollowUp(brandId, batchId, f.count + 1);
+        // Engines left out this time stay on the list for the next one
+        scheduleFollowUp(brandId, batchId, f.count + 1, followEngines.filter((e) => !ready.includes(e)));
       } catch (err) {
         if (err instanceof BatchRunningError) continue; // retried on the next check
         console.error("[Scheduler] Follow-up slice failed:", (err as Error).message);
@@ -224,7 +250,10 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
           promptIdsByEngine,
           engines: [...engines],
           sampleSize,
-          onStarted: () => markStarted(brand.id),
+          onStarted: (id) => {
+            markStarted(brand.id);
+            noteBatch(id);
+          },
         });
         scheduleFollowUp(brand.id, batchId, 0);
       } catch (err) {
@@ -246,6 +275,47 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
 /** True while the rolling daily audit is starting or running its slices (the autopilot waits for it). */
 export const rollingAuditRunning = () => running;
 
+/**
+ * Whether today's rolling audit still has to run: "due" from its hour until every client was
+ * started, "soon" in the hour before. Audits the team asked for keep out of its way.
+ */
+export function dailyAuditState(now = new Date()): "off" | "later" | "soon" | "due" | "done" {
+  const settings = getSettings<ScheduleSettings>("crawler_settings", {});
+  if (!settings.scheduleEnabled) return "off";
+  const tz = settings.scheduleTimeZone && isValidTimeZone(settings.scheduleTimeZone) ? settings.scheduleTimeZone : serverTimeZone();
+  const hour = Math.min(23, Math.max(0, Number(settings.scheduleHour ?? 9)));
+  const local = zonedDateHour(now, tz);
+  if (getSettings<ScheduleState>(STATE_KEY, {}).lastRunDate === local.date) {
+    // Already done today, but tomorrow's may be an hour away (a schedule at or just after midnight)
+    return hour === 0 && local.hour === 23 ? "soon" : "done";
+  }
+  if (local.hour >= hour) return "due";
+  return local.hour === hour - 1 ? "soon" : "later";
+}
+
+/**
+ * Follow-ups still to come today, over all clients (they share the engines' limits): the engines
+ * they ask, and whether one starts within the hour.
+ */
+export function pendingFollowUps(now = new Date()): { engines: string[]; soon: boolean } {
+  const settings = getSettings<ScheduleSettings>("crawler_settings", {});
+  if (!settings.scheduleEnabled) return { engines: [], soon: false };
+  const tz = settings.scheduleTimeZone && isValidTimeZone(settings.scheduleTimeZone) ? settings.scheduleTimeZone : serverTimeZone();
+  const today = zonedDateHour(now, tz).date;
+  const left = Object.values(getSettings<ScheduleState>(STATE_KEY, {}).followUps ?? {}).filter((f) => f.date === today && f.count < FOLLOW_UPS_PER_DAY);
+  return { engines: [...new Set(left.flatMap((f) => f.engines))], soon: left.some((f) => Date.parse(f.next) <= now.getTime() + 3_600_000) };
+}
+
+/** Questions per engine the daily audit needs each day, over all clients. */
+export function dailyAuditNeed(): number {
+  const settings = getSettings<ScheduleSettings>("crawler_settings", {});
+  if (!settings.scheduleEnabled) return 0;
+  const perDay = Math.min(200, Math.max(1, Number(settings.schedulePromptsPerDay ?? 15)));
+  const sampleSize = Math.min(5, Math.max(1, Number(settings.sampleSize ?? 1)));
+  const rows = getRawDb().prepare("SELECT COUNT(*) AS n FROM prompts WHERE active = 1 GROUP BY brand_id").all() as Array<{ n: number }>;
+  return rows.reduce((sum, r) => sum + Math.min(perDay, Number(r.n)), 0) * sampleSize;
+}
+
 /** Starts the once-a-minute schedule check (idempotent across dev hot reloads). */
 export function startScheduler(): void {
   const g = globalThis as any;
@@ -257,7 +327,11 @@ export function startScheduler(): void {
     // A queued calibration of Google's location signal starts by itself once nothing blocks it
     runPendingCalibration(getActiveBrand()?.id ?? null).catch((err) => console.error("[Calibration]", err));
     // Autopilot: keeps covering unanswered questions by itself until every engine has answered them all
-    runAutopilot().catch((err) => console.error("[Autopilot]", err));
+    runAutopilot()
+      .catch((err) => console.error("[Autopilot]", err))
+      // Last, so audits the team asked for only use what the others leave
+      .then(() => runTeamQueue())
+      .catch((err) => console.error("[Team queue]", err));
   }, 60_000);
   console.log("[Scheduler] Rolling audit scheduler started");
 }

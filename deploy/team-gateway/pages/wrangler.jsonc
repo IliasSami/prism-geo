@@ -1,0 +1,8 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "<your-project>",
+  "pages_build_output_dir": ".",
+  "compatibility_date": "2026-12-01",
+  "vars": { "TEAM_HOST": "<your-project>.pages.dev" },
+  "services": [{ "binding": "CONNECTOR", "service": "prismgeo-connector" }]
+}

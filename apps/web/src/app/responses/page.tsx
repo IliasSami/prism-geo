@@ -1,6 +1,8 @@
 import { ENGINE_IDS } from "@prismgeo/core";
-import { getRawDb } from "@prismgeo/db";
+import { discussionCounts, getRawDb } from "@prismgeo/db";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
+import { can } from "@/lib/team/actor";
+import { requirePage } from "@/lib/team/page";
 import { MessageSquare } from "lucide-react";
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui";
@@ -18,8 +20,9 @@ const ENGINES: readonly string[] = ENGINE_IDS;
 export default async function ResponsesPage({
   searchParams,
 }: {
-  searchParams: Promise<{ engine?: string; q?: string; page?: string }>;
+  searchParams: Promise<{ engine?: string; q?: string; page?: string; id?: string }>;
 }) {
+  const actor = await requirePage("view.answers");
   const params = await searchParams;
   const brand = await activeBrandFromCookies();
   // Without a workspace there is nothing to show (and unscoped queries would mix brands)
@@ -62,7 +65,7 @@ export default async function ResponsesPage({
   const citationStmt = sqlite.prepare("SELECT url, domain, title FROM citations WHERE run_id = ? ORDER BY rank");
   const namedStmt = sqlite.prepare("SELECT 1 FROM entity_mentions WHERE run_id = ? AND is_target_brand = 1 LIMIT 1");
   // Plain objects only: node:sqlite rows have a null prototype and cannot cross to a client component
-  const runs = rows.map((r) => {
+  const toRun = (r: any) => {
     let searches: string[] = [];
     try {
       const parsed = JSON.parse(r.sub_queries_json || "[]");
@@ -80,7 +83,10 @@ export default async function ResponsesPage({
       namedYou: Boolean(namedStmt.get(r.id)),
       citations: (citationStmt.all(r.id) as any[]).map((c) => ({ url: String(c.url), domain: String(c.domain), title: c.title ? String(c.title) : null })),
     };
-  });
+  };
+  const runs = rows.map(toRun);
+  // A link to one answer (from a comment or task) opens it, wherever it is in the list
+  const linkedRow = params.id ? sqlite.prepare("SELECT r.*, p.query_text FROM prompt_runs r JOIN prompts p ON p.id = r.prompt_id WHERE r.id = ? AND r.brand_id = ?").get(params.id, brandId) : undefined;
 
   // Names to highlight in answers: your brand and tracked competitors, with their aliases
   const parseAliases = (json: unknown) => {
@@ -110,6 +116,9 @@ export default async function ResponsesPage({
         <NoAnswers latest={getLatestAudit(brand.id)} icon={<MessageSquare className="h-5 w-5" />} what="This page" />
       ) : (
         <ResponsesClient
+          key={`${brandId}:${params.id ?? "list"}`}
+          linked={linkedRow ? toRun(linkedRow) : null}
+          discussions={can(actor, "collab") ? discussionCounts(brandId, "answer") : {}}
           runs={runs}
           engine={engine}
           query={query}
@@ -117,6 +126,7 @@ export default async function ResponsesPage({
           totalPages={totalPages}
           total={total}
           brandName={brand.name}
+          brandId={brand.id}
           highlights={highlights}
           engineCounts={engineCounts}
         />

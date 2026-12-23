@@ -77,6 +77,25 @@ function browserUse(engine: string, sinceIso: string): number {
   return answered + attempts + calibration;
 }
 
+/** Browser questions to the engine that these audits sent. */
+export function browserUseOf(engine: string, batchIds: string[]): number {
+  if (!batchIds.length) return 0;
+  const marks = batchIds.map(() => "?").join(", ");
+  const db = getRawDb();
+  const answered = (
+    db.prepare(`SELECT COUNT(*) AS n FROM prompt_runs WHERE engine = ? AND capture_method IN ('browser', 'browser_signed_in') AND batch_id IN (${marks})`).get(engine, ...batchIds) as { n: number }
+  ).n;
+  let attempts = 0;
+  for (const b of db.prepare(`SELECT errors_json FROM crawl_batches WHERE id IN (${marks})`).all(...batchIds) as Array<{ errors_json: string | null }>) {
+    try {
+      for (const f of JSON.parse(b.errors_json || "[]") as Array<{ engine: string; kind: string; route?: string }>) if (f.engine === engine && f.route !== "api" && ATTEMPT_KINDS.has(f.kind)) attempts++;
+    } catch {
+      // unreadable row: ignore
+    }
+  }
+  return Number(answered) + attempts;
+}
+
 const CALIBRATION_USES = "calibration_browser_uses";
 /** Records one calibration search on Google's free site (kept for two days, for the budget). */
 export function recordCalibrationBrowserUse(now = Date.now()): void {

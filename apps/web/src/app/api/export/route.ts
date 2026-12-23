@@ -1,10 +1,10 @@
 import { NextResponse } from "next/server";
 import { getRawDb } from "@prismgeo/db";
-import { renderReportMarkdown } from "@prismgeo/core";
-import { buildReport } from "@/lib/report";
+import { reportMarkdown } from "../../../lib/report";
 import { jsonError, route } from "../_lib/http";
 import { resolveBrand } from "../_lib/brand";
 import { sanitizeCsvCell } from "../_lib/csv";
+import { can, currentActor } from "../../../lib/team/actor";
 
 export const dynamic = "force-dynamic";
 
@@ -59,6 +59,9 @@ export const GET = route("export", async (request: Request) => {
     );
   }
 
+  // Raw data needs its own permission; the summary report does not
+  if (type !== "report" && !can(currentActor() ?? null, "data.export")) return jsonError("Your role does not allow exporting data. Ask an admin if you need it.", 403);
+
   const resolved = resolveBrand(request, searchParams.get("brandId"));
   if (!resolved.ok) return resolved.response;
   const { brand } = resolved;
@@ -67,12 +70,7 @@ export const GET = route("export", async (request: Request) => {
   const sqlite = getRawDb();
 
   if (type === "report") {
-    const competitors = (sqlite.prepare("SELECT name FROM competitors WHERE brand_id = ? AND active = 1 ORDER BY created_at").all(brand.id) as Array<{ name: string }>).map((c) => c.name);
-    const md = renderReportMarkdown(buildReport(brand), {
-      brand: { name: brand.name, domain: brand.domain, category: brand.category },
-      generatedAt: new Date().toISOString(),
-      competitors,
-    });
+    const md = reportMarkdown(brand).markdown;
     return new NextResponse(md, {
       headers: { "Content-Type": "text/markdown; charset=utf-8", "Content-Disposition": `attachment; filename="${base}-report.md"` },
     });

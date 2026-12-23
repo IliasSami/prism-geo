@@ -1,6 +1,9 @@
 import { NextResponse } from "next/server";
 import type { z } from "zod";
 import { ENGINES } from "@prismgeo/core";
+import { recordActivity } from "@prismgeo/db";
+import { can, resolveActor, runAs, type Actor, type RequestStore } from "../../../lib/team/actor";
+import { ruleFor, type Rule } from "../../../lib/team/policy";
 
 /**
  * Shared response helpers for the API routes. Every error leaves as { error: string } with a
@@ -30,11 +33,51 @@ export function serverError(route: string, err: unknown): NextResponse<ErrorBody
   return jsonError("Something went wrong on the server. Details are in the PrismGEO log (Settings → Data).", 500);
 }
 
-/** Wraps a route handler so an unexpected exception becomes a friendly 500 instead of a raw message. */
+function logActivity(actor: Actor, action: string, brandId: string | null, status: number, detail: string | null = null): void {
+  try {
+    recordActivity({ actorEmail: actor.email, actorRole: actor.role, action, brandId, detail, status });
+  } catch (err) {
+    // A full disk or locked file must not turn a finished change into an error
+    console.error("[team] Could not write the activity log:", err);
+  }
+}
+
+function allowed(actor: Actor, rule: Rule): boolean {
+  return can(rule.realRole ? { ...actor, role: actor.realRole } : actor, rule.needs);
+}
+
+/**
+ * Wraps every route handler. It finds out who is asking, refuses what their role may not do (see
+ * lib/team/policy; a route missing there is refused for everyone), records changes in the
+ * activity log, and turns an unexpected exception into a friendly 500 instead of a raw message.
+ */
 export function route<A extends unknown[]>(name: string, handler: (...args: A) => Promise<Response> | Response) {
   return async (...args: A): Promise<Response> => {
     try {
-      return await handler(...args);
+      // Next.js always passes the request, also to handlers that do not name it
+      const request = args[0];
+      if (!(request instanceof Request)) return jsonError("This request could not be checked", 403);
+      const rule = ruleFor(request.method, new URL(request.url).pathname);
+      if (!rule) {
+        console.error(`[team] ${name} has no access rule (lib/team/policy.ts), so it was refused`);
+        return jsonError("This action has no access rule yet", 403);
+      }
+      const actor = await resolveActor(request.headers);
+      if (!actor) return jsonError("Sign in with an address on the team list to use PrismGEO", 401);
+      if (!allowed(actor, rule)) {
+        if (rule.log) logActivity(actor, rule.log, null, 403);
+        return jsonError("Your role does not allow this. Ask an admin if you need it.", 403);
+      }
+      const store: RequestStore = { actor, brandId: null };
+      const response = await runAs(store, async () => {
+        try {
+          return await handler(...args);
+        } catch (err) {
+          return serverError(name, err);
+        }
+      });
+      if (rule.log) logActivity(actor, rule.log, store.brandId, response.status, store.detail ?? null);
+      return response;
     } catch (err) {
       return serverError(name, err);
     }

@@ -15,3 +15,4 @@ export * from "./engines";
 export * from "./markets";
 export * from "./geo/uule";
 export * from "./url/competitor-domain";
+export * from "./team/roles";

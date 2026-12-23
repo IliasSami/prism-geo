@@ -49,7 +49,7 @@ import { chromium, type Browser } from "playwright";
 import { getChromiumExecutablePath } from "../stealth/fingerprint";
 import crypto from "node:crypto";
 import os from "node:os";
-import * as cheerio from "cheerio";
+import { parse, type DefaultTreeAdapterTypes } from "parse5";
 
 export type EngineName = EngineId;
 
@@ -155,15 +155,43 @@ const API_ENGINES: EngineName[] = ENGINE_IDS.filter((e) => ENGINES[e].routes.key
 /** Downloads a cited page and returns its readable text ("" when unusable). */
 export type CitedPageFetcher = (url: string) => Promise<string>;
 
-/** Readable text of an HTML page, one block per paragraph. */
+/** Real pages nest a few dozen levels; only one made to hang a parser goes beyond this. */
+const MAX_PAGE_DEPTH = 400;
+/** Nested blocks repeat each other's text, so what comes out can be far larger than the page. */
+const MAX_PAGE_TEXT = 6_000_000;
+const NOT_CONTENT = new Set(["script", "style", "noscript", "svg", "nav", "footer", "header", "form", "aside"]);
+const BLOCKS = new Set(["h1", "h2", "h3", "h4", "p", "li", "td"]);
+
+/** Readable text of an HTML page, one block per paragraph; "" for a page nested too deeply to be a real one. */
 export function pageTextFromHtml(html: string): string {
-  const $ = cheerio.load(html);
-  $("script, style, noscript, svg, nav, footer, header, form, aside, [role='navigation'], [aria-hidden='true']").remove();
-  return $("h1, h2, h3, h4, p, li, td")
-    .map((_, el) => $(el).text().replace(/\s+/g, " ").trim())
-    .get()
-    .filter((t) => t.length > 0)
-    .join("\n\n");
+  let text = "";
+  /** Where each block starts and ends in `text`, in the order the blocks open. */
+  const blocks: Array<[number, number]> = [];
+  /** False when the page is nested too deeply. */
+  const walk = (node: DefaultTreeAdapterTypes.ParentNode, depth: number): boolean => {
+    if (depth > MAX_PAGE_DEPTH) return false;
+    for (const child of node.childNodes) {
+      if (child.nodeName === "#text") text += (child as DefaultTreeAdapterTypes.TextNode).value;
+      if (!("tagName" in child)) continue;
+      const attr = (name: string) => child.attrs.find((a) => a.name === name)?.value;
+      if (NOT_CONTENT.has(child.tagName) || attr("role") === "navigation" || attr("aria-hidden") === "true") continue;
+      const block: [number, number] | null = BLOCKS.has(child.tagName) ? [text.length, 0] : null;
+      if (block) blocks.push(block);
+      if (!walk("content" in child ? child.content : child, depth + 1)) return false;
+      if (block) block[1] = text.length;
+    }
+    return true;
+  };
+  if (!walk(parse(html, { scriptingEnabled: false }), 0)) return "";
+  const out: string[] = [];
+  let size = 0;
+  for (const [start, end] of blocks) {
+    const line = text.slice(start, end).replace(/\s+/g, " ").trim();
+    if (!line) continue;
+    out.push(line);
+    if ((size += line.length) > MAX_PAGE_TEXT) break;
+  }
+  return out.join("\n\n");
 }
 
 const defaultCitedPageFetcher: CitedPageFetcher = async (url) => {
@@ -645,9 +673,17 @@ export class CrawlerOrchestrator {
         // byok: API whenever a key exists. hybrid: browser first, API when the browser fails.
         // A browser outside the search location is never used when only that location counts
         let viaApi = (mode === "byok" || (mode === "hybrid" && keysFirst.has(engine)) || engine === "google_ai_mode" || !plans.get(engine)!.browser || plans.get(engine)!.preferApi === true) && apiAllowed(engine);
+        const waitUnlessStopped = async (ms: number) => {
+          for (const until = Date.now() + ms; !stopRequests.has(batchId); ) {
+            const left = until - Date.now();
+            if (left <= 0) return;
+            await new Promise((r) => setTimeout(r, Math.min(left, 2_000)));
+          }
+        };
         const pause = () => {
           const [min, max] = pacingFor(engine, viaApi);
-          return new Promise((r) => setTimeout(r, (min + Math.random() * (max - min)) * pacingFactor * pacingScale));
+          // Looks for a stop request meanwhile: these pauses last minutes
+          return waitUnlessStopped((min + Math.random() * (max - min)) * pacingFactor * pacingScale);
         };
         let skipped = 0;
         /** Waits out a cool-down; gives up as soon as no engine is still working (only cooling ones remain). */
@@ -656,7 +692,7 @@ export class CrawlerOrchestrator {
           enginesCooling++;
           try {
             while (Date.now() < until) {
-              if (enginesWorking - enginesCooling <= 0) return false;
+              if (enginesWorking - enginesCooling <= 0 || stopRequests.has(batchId)) return false;
               await new Promise((r) => setTimeout(r, 15_000));
             }
             return true;
@@ -699,7 +735,7 @@ export class CrawlerOrchestrator {
               setPendingPrompts(requestId, left);
               return left;
             };
-            if (await waitForPerson(requestId, waitForPersonMs, { windowOpen: () => checkWindowState(engine).open })) {
+            if (await waitForPerson(requestId, waitForPersonMs, { windowOpen: () => checkWindowState(engine).open, stopped: () => stopRequests.has(batchId) })) {
               const left = keepOthers();
               setActionStatus(requestId, left.length ? "ready" : "resolved", "Completed during the audit");
               clearBrowserCooldown(engine);
@@ -708,6 +744,11 @@ export class CrawlerOrchestrator {
               firstQuery = true;
               justCleared = kind;
               return true;
+            }
+            // The audit was stopped, which says nothing about the engine
+            if (stopRequests.has(batchId)) {
+              stopped = { kind: "stopped", message: "Not run: the audit was stopped" };
+              return false;
             }
             // Nobody came, but a key can answer (hybrid): the questions go through the API instead
             if (keyUsable()) {
@@ -767,6 +808,13 @@ export class CrawlerOrchestrator {
             });
             await cooling;
           }
+          // Stopped while it cooled down: that says nothing new about the engine
+          if (paused && stopRequests.has(batchId)) {
+            stopped = { kind: "stopped", message: "Not run: the audit was stopped" };
+            skipped++;
+            await recordFailure({ engine, promptId: prompt.id, kind: "stopped", message: stopped.message }, { quiet: true });
+            return;
+          }
           if (paused) {
             skipped++;
             await recordFailure(
@@ -812,6 +860,12 @@ export class CrawlerOrchestrator {
           }
           if (!firstQuery) await pause();
           firstQuery = false;
+          if (stopRequests.has(batchId)) {
+            stopped = { kind: "stopped", message: "Not run: the audit was stopped" };
+            skipped++;
+            await recordFailure({ engine, promptId: prompt.id, kind: "stopped", message: stopped.message }, { quiet: true });
+            return;
+          }
 
           const runId = `run-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
           updateBatch(batchId, { currentPrompt: prompt.queryText.slice(0, 80), currentEngine: engine });
@@ -884,6 +938,7 @@ export class CrawlerOrchestrator {
                 if (kind !== "no_answer" && kind !== "error") throw firstErr;
                 console.warn(`[CrawlerOrchestrator] Retrying ${engine} once after ${kind}: ${(firstErr as Error).message}`);
                 await pause();
+                if (stopRequests.has(batchId)) throw firstErr;
                 engineResult = await runEngine();
               }
             }
@@ -1032,7 +1087,7 @@ export class CrawlerOrchestrator {
         const stopReason = stopped as { kind: RunFailure["kind"] } | null;
         if (skipped > 0) console.warn(`[CrawlerOrchestrator] ${engine}: ${skipped} runs not attempted (${stopReason?.kind || "still blocked after cool-downs"})`);
         // Still blocked after the in-audit cool-downs: the next audits leave the browser route alone for a while
-        if (paused && !viaApi && !browserCoolingDown(engine)) recordBrowserBlock(engine, `${ENGINES[engine].label} still blocked after ${cooldownsUsed} cool-down(s)`);
+        if (paused && !viaApi && !stopRequests.has(batchId) && !browserCoolingDown(engine)) recordBrowserBlock(engine, `${ENGINES[engine].label} still blocked after ${cooldownsUsed} cool-down(s)`);
       };
 
       // Each engine catches its own errors, so the batch always closes after every engine has finished

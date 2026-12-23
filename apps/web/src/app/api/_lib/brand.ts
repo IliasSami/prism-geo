@@ -1,6 +1,8 @@
 import type { NextResponse } from "next/server";
 import { cookies } from "next/headers";
 import { getActiveBrand, getAllBrands, type BrandRecord } from "@prismgeo/db";
+import { currentActor, maySeeBrand, noteBrand, type Actor } from "../../../lib/team/actor";
+import { pageActor } from "../../../lib/team/page";
 import { jsonError, type ErrorBody } from "./http";
 
 /**
@@ -12,12 +14,19 @@ import { jsonError, type ErrorBody } from "./http";
  *   1. an explicit brandId in the body or query (always wins; 404 if it does not exist),
  *   2. the browser's cookie, when it names a client that still exists,
  *   3. the server-wide active client (also the default for the MCP connector and the CLI).
+ *
+ * A person limited to some clients never gets another one: to them it does not exist.
  */
 export const ACTIVE_BRAND_COOKIE = "prism_active_brand";
 const MAX_AGE = 60 * 60 * 24 * 365;
 
-export function findBrand(idOrSlug: string): BrandRecord | undefined {
-  return getAllBrands().find((b) => b.id === idOrSlug || b.slug === idOrSlug);
+/** The clients this person may see (default: whoever made the API request being handled). */
+export function visibleBrands(actor: Actor | null | undefined = currentActor()): BrandRecord[] {
+  return getAllBrands().filter((b) => maySeeBrand(actor, b.id));
+}
+
+export function findBrand(idOrSlug: string, actor: Actor | null | undefined = currentActor()): BrandRecord | undefined {
+  return visibleBrands(actor).find((b) => b.id === idOrSlug || b.slug === idOrSlug);
 }
 
 function readCookie(header: string | null, name: string): string | undefined {
@@ -36,9 +45,11 @@ function readCookie(header: string | null, name: string): string | undefined {
 }
 
 /** The brand chosen by cookie, else the server-wide active brand. */
-export function defaultBrandFor(cookieValue: string | undefined): BrandRecord | undefined {
-  const fromCookie = cookieValue ? findBrand(cookieValue) : undefined;
-  return fromCookie ?? getActiveBrand();
+export function defaultBrandFor(cookieValue: string | undefined, actor: Actor | null | undefined = currentActor()): BrandRecord | undefined {
+  const fromCookie = cookieValue ? findBrand(cookieValue, actor) : undefined;
+  if (fromCookie) return fromCookie;
+  const active = getActiveBrand();
+  return active && maySeeBrand(actor, active.id) ? active : visibleBrands(actor)[0];
 }
 
 /** The brand remembered by this request's browser (cookie), else the server-wide active brand. */
@@ -56,9 +67,11 @@ type Resolved = { ok: true; brand: BrandRecord } | { ok: false; response: NextRe
 export function resolveBrand(request: Request, explicit?: string | null): Resolved {
   if (explicit !== undefined && explicit !== null && explicit !== "") {
     const brand = findBrand(explicit);
+    if (brand) noteBrand(brand.id);
     return brand ? { ok: true, brand } : { ok: false, response: jsonError("That client does not exist (it may have been deleted). Reload the page.", 404) };
   }
   const brand = brandFromRequest(request);
+  if (brand) noteBrand(brand.id);
   return brand ? { ok: true, brand } : { ok: false, response: jsonError("No client yet. Create one in Setup first.", 400) };
 }
 
@@ -80,6 +93,8 @@ export function setActiveBrandCookie(response: NextResponse, brandId: string, re
  *   const brand = await activeBrandFromCookies();
  */
 export async function activeBrandFromCookies(): Promise<BrandRecord | undefined> {
+  const actor = await pageActor();
+  if (!actor) return undefined;
   const store = await cookies();
-  return defaultBrandFor(store.get(ACTIVE_BRAND_COOKIE)?.value);
+  return defaultBrandFor(store.get(ACTIVE_BRAND_COOKIE)?.value, actor);
 }

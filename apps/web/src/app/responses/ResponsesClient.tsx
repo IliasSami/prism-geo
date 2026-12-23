@@ -2,9 +2,11 @@
 
 import { useEffect, useMemo, useState } from "react";
 import { useRouter, usePathname } from "next/navigation";
-import { Check, Copy, ExternalLink, Search, X, AlertTriangle } from "lucide-react";
+import { Check, Copy, ExternalLink, Search, X, AlertTriangle, MessageCircle } from "lucide-react";
 import { Badge, Button, Card, EmptyState, cn, engineLabel, inputClass, td, th } from "@/components/ui";
 import { Drawer, type HighlightGroup } from "@/components/answers/Drawer";
+import { DiscussPanel } from "@/components/team/Discuss";
+import { useCan } from "@/components/team/Access";
 import { Markdown, makeHighlighter } from "@/components/answers/Markdown";
 import { Pager, SegmentLinks } from "@/components/insights/parts";
 import { copyText } from "@/components/clipboard";
@@ -25,6 +27,16 @@ interface RunItem {
 }
 
 const METHOD_LABEL: Record<string, string> = CAPTURE_METHOD_LABELS;
+
+function Discussed({ n = 0 }: { n?: number }) {
+  if (!n) return null;
+  return (
+    <span className="ml-1 inline-flex items-center gap-1 align-middle text-xs font-normal text-accent-700 tabular">
+      <MessageCircle className="h-3.5 w-3.5" aria-hidden /> {n}
+      <span className="sr-only"> comments and tasks</span>
+    </span>
+  );
+}
 
 /** Gemini's consumer app does not expose its sources to a browser capture; its API does. */
 // Gemini in a browser shows sources as buttons; provider, API and hand captures do include them
@@ -56,9 +68,16 @@ export function ResponsesClient({
   totalPages,
   total,
   brandName,
+  brandId,
   highlights,
   engineCounts,
+  linked = null,
+  discussions = {},
 }: {
+  /** The answer a link points to, opened at once. */
+  linked?: RunItem | null;
+  /** Comments and open tasks per answer. */
+  discussions?: Record<string, number>;
   runs: RunItem[];
   engine: string;
   query: string;
@@ -66,6 +85,7 @@ export function ResponsesClient({
   totalPages: number;
   total: number;
   brandName: string;
+  brandId: string;
   highlights: HighlightGroup[];
   /** Answers per engine for the current search; only engines with answers are offered. */
   engineCounts: Array<{ engine: string; count: number }>;
@@ -73,9 +93,11 @@ export function ResponsesClient({
   const router = useRouter();
   const pathname = usePathname();
   const [searchQuery, setSearchQuery] = useState(query);
-  const [openId, setOpenId] = useState<string | null>(null);
+  // The opened answer itself, not its id: newer answers can push it off this page while someone reads or writes
+  const [opened, setOpened] = useState<RunItem | null>(linked);
+  const setOpenId = (id: string | null) => setOpened(runs.find((r) => r.id === id) ?? null);
   const [copy, setCopy] = useState<"idle" | "ok" | "failed">("idle");
-  const open = runs.find((r) => r.id === openId) || null;
+  const open = opened && (runs.find((r) => r.id === opened.id) ?? opened);
   const highlight = useMemo(() => makeHighlighter(highlights), [highlights]);
 
   const href = (next: { engine?: string; q?: string; page?: number }) => {
@@ -103,6 +125,7 @@ export function ResponsesClient({
     setTimeout(() => setCopy("idle"), ok ? 1500 : 4000);
   };
 
+  const mayDiscuss = useCan("collab");
   const allCount = engineCounts.reduce((s, e) => s + e.count, 0);
 
   return (
@@ -198,6 +221,7 @@ export function ResponsesClient({
                       >
                         {r.queryText}
                       </button>
+                      <Discussed n={discussions[r.id]} />
                     </td>
                     <td className={cn(td, "whitespace-nowrap")}>
                       <div className="flex flex-col items-start gap-1">
@@ -228,7 +252,9 @@ export function ResponsesClient({
               {runs.map((r) => (
                 <li key={r.id}>
                   <button type="button" onClick={() => setOpenId(r.id)} className="block w-full px-4 py-3 text-left transition-colors hover:bg-zinc-50">
-                    <div className="font-medium text-zinc-900">{r.queryText}</div>
+                    <div className="font-medium text-zinc-900">
+                      {r.queryText} <Discussed n={discussions[r.id]} />
+                    </div>
                     <div className="mt-2 flex flex-wrap items-center gap-x-2 gap-y-1 text-sm text-zinc-500">
                       <span className="font-medium text-zinc-800">{engineLabel(r.engine)}</span>
                       <span aria-hidden="true">·</span>
@@ -297,6 +323,12 @@ export function ResponsesClient({
             <section aria-label="Answer">
               <Markdown text={open.responseText} highlight={highlight} />
             </section>
+
+            {mayDiscuss && (
+              <section aria-label="Discussion" className="rounded-xl border border-zinc-200 p-4">
+                <DiscussPanel kind="answer" id={open.id} brandId={brandId} />
+              </section>
+            )}
 
             <section>
               <h3 className="mb-2 text-sm font-semibold text-zinc-900">Sources cited ({sourcesHidden(open) ? "n/a" : open.citations.length})</h3>

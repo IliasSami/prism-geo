@@ -3,6 +3,8 @@ import Link from "next/link";
 import type { Metadata } from "next";
 import { getRawDb, getSettings } from "@prismgeo/db";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
+import { Can } from "@/components/team/Access";
+import { requirePage } from "@/lib/team/page";
 import { activeAccountLabel, isProfileConnected, apiKeyFor, type ApiKeys } from "@prismgeo/crawler";
 import EngineSessionsPanel from "@/components/EngineSessionsPanel";
 import { CopyButton } from "@/components/CopyButton";
@@ -38,6 +40,7 @@ const median = (xs: number[]) => {
 };
 
 export default async function EnginesPage() {
+  await requirePage("view.engines");
   const brand = await activeBrandFromCookies();
   const sqlite = getRawDb();
   const report = brand ? buildReport(brand) : null;
@@ -150,9 +153,11 @@ export default async function EnginesPage() {
             : "How each AI engine is reached. Run an audit to check each one."
         }
         actions={
-          <Link href="/settings?tab=engines" className={buttonClass("secondary")}>
-            Accounts, keys &amp; mode
-          </Link>
+          <Can do="settings.manage">
+            <Link href="/settings?tab=engines" className={buttonClass("secondary")}>
+              Accounts, keys &amp; mode
+            </Link>
+          </Can>
         }
       />
 
@@ -222,14 +227,18 @@ export default async function EnginesPage() {
                 {r.state !== "working" && (r.attempted > 0 || r.engine === "copilot") && (r.canUseKey || r.needsSession) && (
                   <div className="flex flex-wrap gap-2">
                     {r.canUseKey && (
-                      <Link href="/settings?tab=engines" className={buttonClass("secondary", "sm")}>
-                        Add {KEY_NAME[r.engine]}
-                      </Link>
+                      <Can do="settings.manage">
+                        <Link href="/settings?tab=engines" className={buttonClass("secondary", "sm")}>
+                          Add {KEY_NAME[r.engine]}
+                        </Link>
+                      </Can>
                     )}
                     {r.needsSession && (
-                      <a href="#sessions" className={buttonClass("secondary", "sm")}>
-                        Connect a session below
-                      </a>
+                      <Can do="settings.manage">
+                        <a href="#sessions" className={buttonClass("secondary", "sm")}>
+                          Connect a session below
+                        </a>
+                      </Can>
                     )}
                   </div>
                 )}
@@ -311,7 +320,9 @@ export default async function EnginesPage() {
       )}
 
       <div id="sessions" className="scroll-mt-20">
-        <EngineSessionsPanel />
+        <Can do="settings.manage">
+          <EngineSessionsPanel />
+        </Can>
       </div>
 
       {batches.length > 0 && (
@@ -346,9 +357,11 @@ export default async function EnginesPage() {
                     {!isRealOutcome(g.kind) && (
                       <div className="flex flex-wrap items-start justify-between gap-3 rounded-lg bg-zinc-50 px-3 py-2 text-sm text-zinc-700">
                         <span className="min-w-0 flex-1">{fix.next}</span>
-                        <Link href={fix.href} className={buttonClass("secondary", "sm")}>
-                          {fix.cta}
-                        </Link>
+                        <Can do="settings.manage">
+                          <Link href={fix.href} className={buttonClass("secondary", "sm")}>
+                            {fix.cta}
+                          </Link>
+                        </Can>
                       </div>
                     )}
                     <p className="break-words text-xs text-zinc-500">Engine said: {g.message}</p>

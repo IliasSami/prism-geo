@@ -5,6 +5,7 @@ import { getRawDb, getSettings, setActiveBrand } from "@prismgeo/db";
 import { IcpPromptSynthesizer } from "@prismgeo/core";
 import { jsonError, parseBody, route } from "../../_lib/http";
 import { setActiveBrandCookie } from "../../_lib/brand";
+import { currentActor, noteBrand } from "../../../../lib/team/actor";
 import {
   LIMITS,
   byokKeyError,
@@ -149,7 +150,7 @@ export const POST = route("setup/wizard", async (request: Request) => {
     if (crawler?.sampleSize !== undefined) {
       save.run("crawler_settings", JSON.stringify({ ...getSettings<Record<string, unknown>>("crawler_settings", {}), sampleSize: crawler.sampleSize }), now);
     }
-    setActiveBrand(brandId);
+    if (currentActor()?.kind === "owner") setActiveBrand(brandId);
     sqlite.exec("COMMIT");
   } catch (err) {
     sqlite.exec("ROLLBACK");
@@ -165,6 +166,7 @@ export const POST = route("setup/wizard", async (request: Request) => {
     duplicates,
     ...(notStored.length ? { notStored } : {}),
   });
+  noteBrand(brandId);
   setActiveBrandCookie(response, brandId, request);
   return response;
 });

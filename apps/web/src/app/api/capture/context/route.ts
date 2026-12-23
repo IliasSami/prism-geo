@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
-import { getActiveBrand, getAllBrands, getRawDb } from "@prismgeo/db";
+import { getActiveBrand, getRawDb } from "@prismgeo/db";
 import { route } from "../../_lib/http";
+import { visibleBrands } from "../../_lib/brand";
 import { requireCaptureToken } from "../../_lib/capture-auth";
 
 export const dynamic = "force-dynamic";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 export const GET = route("capture context", async (request: Request) => {
   const denied = requireCaptureToken(request);
   if (denied) return denied;
-  const brands = getAllBrands().map((b) => ({ id: b.id, name: b.name, domain: b.domain }));
+  const brands = visibleBrands().map((b) => ({ id: b.id, name: b.name, domain: b.domain }));
   const wanted = new URL(request.url).searchParams.get("brandId");
   const brand = brands.find((b) => b.id === wanted) || brands.find((b) => b.id === getActiveBrand()?.id) || brands[0];
   const prompts = brand

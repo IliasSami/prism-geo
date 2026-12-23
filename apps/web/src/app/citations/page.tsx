@@ -1,5 +1,8 @@
-import { getRawDb } from "@prismgeo/db";
+import { getRawDb, discussionCounts } from "@prismgeo/db";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
+import { Can } from "@/components/team/Access";
+import { can } from "@/lib/team/actor";
+import { requirePage } from "@/lib/team/page";
 import { Download, Link2 } from "lucide-react";
 import type { Metadata } from "next";
 import { PageHeader, buttonClass } from "@/components/ui";
@@ -31,6 +34,7 @@ export default async function CitationsPage({
 }: {
   searchParams: Promise<{ type?: string; q?: string; page?: string; pp?: string; view?: string }>;
 }) {
+  const actor = await requirePage("view.insights");
   const params = await searchParams;
   const brand = await activeBrandFromCookies();
   // Without a workspace there is nothing to show (and unscoped queries would mix brands)
@@ -113,7 +117,7 @@ export default async function CitationsPage({
           similarityScore: Number(c.similarity_score),
           // Stored before the reuse check (shared phrases + minimum score) existed: not evidence of reuse
           verified: c.shared_shingles !== null && c.shared_shingles !== undefined,
-          answerSentence: c.answer_sentence ? String(c.answer_sentence) : null,
+          answerSentence: c.answer_sentence && can(actor, "view.answers") ? String(c.answer_sentence) : null,
         }))
       : [];
 
@@ -124,9 +128,11 @@ export default async function CitationsPage({
         description="The pages AI engines cite in their answers, and the passages from those pages that the answers reuse."
         actions={
           total > 0 && (
-            <a href={`/api/export?format=csv&type=citations&brandId=${encodeURIComponent(brandId)}`} className={buttonClass("secondary", "md")}>
-              <Download className="h-4 w-4" aria-hidden /> Export CSV
-            </a>
+            <Can do="data.export">
+              <a href={`/api/export?format=csv&type=citations&brandId=${encodeURIComponent(brandId)}`} className={buttonClass("secondary", "md")}>
+                <Download className="h-4 w-4" aria-hidden /> Export CSV
+              </a>
+            </Can>
           )
         }
       />
@@ -144,6 +150,8 @@ export default async function CitationsPage({
         passagePage={passagePage}
         passagePages={passagePages}
         passageTotal={passageTotal}
+        brandId={brandId}
+        discussions={view === "domains" && can(actor, "collab") ? discussionCounts(brandId, "source") : {}}
       />
     </div>
   );

@@ -1,5 +1,6 @@
-import { loadReportInput, type BrandRecord } from "@prismgeo/db";
-import { buildVisibilityReport, type Report } from "@prismgeo/core";
+import crypto from "node:crypto";
+import { getRawDb, loadReportInput, type BrandRecord } from "@prismgeo/db";
+import { buildVisibilityReport, renderReportMarkdown, type Report } from "@prismgeo/core";
 
 /**
  * One measured picture of a brand's AI-search visibility, computed from stored runs only, for the
@@ -50,6 +51,29 @@ import { buildVisibilityReport, type Report } from "@prismgeo/core";
 export { ENGINE_LABELS, rate, findOpportunities } from "@prismgeo/core";
 export type { Rate, EntityRow, EngineRow, PromptRow, FailureSummary, Report, Opportunity } from "@prismgeo/core";
 
+/**
+ * The calculation takes a good part of a second on a year of answers and runs in the same process
+ * as the audits, so with several people looking it is done once per state of the data. Kept by a
+ * fingerprint of every row it reads, never by age: a changed row always gives a new report. The
+ * hour is part of it because some figures cover "the last 7 days".
+ */
+const g = globalThis as typeof globalThis & { __prismReports?: Map<string, { key: string; report: Report }> };
+const reports = (g.__prismReports ??= new Map());
+
 export function buildReport(brand: BrandRecord): Report {
-  return buildVisibilityReport(loadReportInput(brand));
+  const input = loadReportInput(brand);
+  const key = `${new Date().toISOString().slice(0, 13)}:${crypto.createHash("sha1").update(JSON.stringify(input)).digest("base64")}`;
+  const kept = reports.get(brand.id);
+  if (kept?.key === key) return kept.report;
+  const report = buildVisibilityReport(input);
+  reports.set(brand.id, { key, report });
+  return report;
+}
+
+/** The shareable summary as Markdown, as of now. */
+export function reportMarkdown(brand: BrandRecord): { markdown: string; answers: number } {
+  const competitors = (getRawDb().prepare("SELECT name FROM competitors WHERE brand_id = ? AND active = 1 ORDER BY created_at").all(brand.id) as Array<{ name: string }>).map((c) => c.name);
+  const report = buildReport(brand);
+  const markdown = renderReportMarkdown(report, { brand: { name: brand.name, domain: brand.domain, category: brand.category }, generatedAt: new Date().toISOString(), competitors });
+  return { markdown, answers: report.allAnswers };
 }
