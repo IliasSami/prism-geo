@@ -66,8 +66,9 @@ Open **http://localhost:3333**. The installer downloads PrismGEO, its dependenci
 
 ## How to use it, step by step
 
-1. **Add your client.** The first visit opens the setup wizard: your brand (name, website, category), up to five competitors, and the buyer questions to track. PrismGEO drafts 10 questions from your category; edit them, and add more later on **Prompts**.
+1. **Add your client.** The first visit opens the setup wizard: your brand (name, website, category), its competitors, the buyer questions to track, and the country your buyers are in. PrismGEO drafts 10 questions from your category; edit them, and add more later on **Prompts**.
 2. **Choose how engines are reached** (Settings → Engines & access). The **Accounts and keys** table at the top shows, for every engine, the browser account in use, the keys saved and the order an audit tries them. Free: keep **Hybrid** and connect your own free accounts under **Signed-in sessions** on the same tab (a window opens, you sign in yourself; PrismGEO never sees passwords). Steadier and in-market: add a free SerpApi or Gemini key, or the DataForSEO data provider, and pick the **search location** (your buyers' country). Every key field takes several keys (see [Several keys per service](#several-keys-per-service)).
+   A checklist on **Overview** and **Today** then leads through what is left, up to the daily audit. The **?** at the top of each page says how to read it, and **Guide** in the menu explains every page and word, for your role.
 3. **Run a first audit.** Press **Run audit** in the header, pick a few questions and 1 run each. Engines run in parallel, one page at a time each, at a safe human pace; the dialog shows progress, keeps running if you close it, and has **Stop audit** (questions not asked yet stay unanswered for later).
 4. **Answer the bell when it rings.** If an engine shows a "verify you are human" check or wants a sign-in, the bell at the top shows it and that engine waits (the others keep going). Click **Open window**, complete it yourself, close the window: the audit carries on. Turn on desktop alerts in the bell to be told while you work elsewhere.
 5. **Turn on the autopilot** (Settings → Schedule). Free engines are capped per hour and per day so they are never exhausted, so covering every question on every engine takes days. The autopilot does it by itself: every few minutes, when nothing else is running, it asks each engine only what it has never answered, as much as that engine may still be asked today; engines resting after a block or waiting for you in the bell are retried later. It survives restarts, notifies you when it needs you and when coverage is complete. (One-off: run an audit with **Unanswered**.) Then the **rolling daily audit** keeps answers fresh.
@@ -226,12 +227,13 @@ PrismGEO is self-hosted and starts as a single-user tool **without a login**: an
 Several people can use one PrismGEO through [Cloudflare Access](https://developers.cloudflare.com/cloudflare-one/access-controls/), which signs them in; PrismGEO stores no passwords.
 
 1. Put the dashboard behind a Cloudflare Tunnel with an Access application, and keep `PRISMGEO_HOST=127.0.0.1`. No domain of your own? [deploy/team-gateway](deploy/team-gateway/README.md) gives it a free `<name>.pages.dev` address.
-2. Set `PRISMGEO_ACCESS_TEAM_DOMAIN` (like `example.cloudflareaccess.com`), `PRISMGEO_ACCESS_AUD` (the application's audience tag) and add the public host name to `PRISMGEO_ALLOWED_HOSTS`. Restart.
+2. Set `PRISMGEO_ACCESS_TEAM_DOMAIN` (like `example.cloudflareaccess.com`), `PRISMGEO_ACCESS_AUD` (the application's audience tag) and your company domain in `PRISMGEO_TEAM_DOMAINS` (like `example.com`), and add the public host name to `PRISMGEO_ALLOWED_HOSTS`. Restart.
 3. On the computer PrismGEO runs on, open **People** and add each person with a role and, if you like, only some clients.
 
 How it is enforced:
 
 - PrismGEO verifies the signed pass Access adds to each request (signature, issuer, audience, expiry). A plain e-mail header is never trusted.
+- Only addresses that end in a company domain (`PRISMGEO_TEAM_DOMAINS`, or else the domains of `PRISMGEO_ADMIN_EMAILS`) can sign in. Everyone else is refused by PrismGEO itself, even with a valid pass and an entry under People. Public mail services such as gmail.com never count as a company; with no domain known, nobody can sign in.
 - The role is checked on the server for every page, API route and MCP tool; anything without a rule is refused. Removing or changing a person applies to their next request.
 - Requests made on the computer itself keep full access without signing in. Requests that came through Cloudflare never count as local. If `PRISMGEO_HOST` is not a loopback address (Docker), nothing counts as local: name the first admins in `PRISMGEO_ADMIN_EMAILS`.
 - Through the public address the MCP endpoint needs the person's sign-in and offers only the tools their role allows; the shared connector token works on the computer itself only.

@@ -12,6 +12,8 @@ import { requestView } from "@/lib/team/request-view";
 import { auditState, commentsFor, decisionsFor, hereNow, spending, tasksFor, trackingChanges } from "@/lib/team/today";
 import { buildReport } from "@/lib/report";
 import { Badge, Card, CardHeader, PageHeader, Stat, engineLabel, plural } from "@/components/ui";
+import { SetupSteps } from "@/components/guide/SetupSteps";
+import { Welcome } from "@/components/guide/Welcome";
 import { LocalTime } from "@/components/LocalTime";
 import { RequestList } from "@/components/team/RequestList";
 import { Due } from "@/components/team/Due";
@@ -196,6 +198,8 @@ export default async function TodayPage() {
   return (
     <div className="space-y-6">
       <PageHeader title="Today" description={`${brand.name}${here.length ? ` · here now: ${here.map((p) => p.name).join(", ")}` : ""}`} />
+      <Welcome actor={actor} brandName={brand.name} />
+      {can(actor, "settings.manage") && <SetupSteps brand={brand} />}
       {(ORDER[actor.role] ?? DEFAULT_ORDER).map((b) => (
         <div key={b} className="empty:hidden">
           {blocks[b]()}

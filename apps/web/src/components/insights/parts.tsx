@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
-import { Check, ArrowRight, AlertTriangle, BarChart3 } from "lucide-react";
+import { ArrowRight, AlertTriangle, BarChart3 } from "lucide-react";
 import { Card, EmptyState, LinkButton, Meter, Notice, buttonClass, cn, engineLabel, formatWhen } from "@/components/ui";
 import { RunAuditButton } from "@/components/CrawlModal";
 import { Can } from "@/components/team/Access";
@@ -140,106 +140,6 @@ export function NoAnswers({ latest, icon, what }: { latest: LatestAudit | null; 
           </div>
         }
       />
-    </Card>
-  );
-}
-
-/** Shown before the first answers exist: the three steps to a first audit. */
-export function FirstRunChecklist({
-  brandName,
-  counts,
-  latest,
-  enginesOff = false,
-}: {
-  brandName: string;
-  counts: { competitors: number; prompts: number; answers: number };
-  latest: LatestAudit | null;
-  /** Every engine is switched off in Settings: the audit step points there instead. */
-  enginesOff?: boolean;
-}) {
-  const tried = Boolean(latest) && counts.answers === 0;
-  const steps = [
-    {
-      done: counts.competitors > 0,
-      title: "Add the competitors to compare against",
-      detail: counts.competitors > 0 ? `${counts.competitors} tracked` : "Name and website of each rival",
-      action: (
-        <Can do="tracking.manage">
-          <LinkButton href="/settings?tab=competitors">
-            Add competitors <ArrowRight className="h-4 w-4" aria-hidden />
-          </LinkButton>
-        </Can>
-      ),
-    },
-    {
-      done: counts.prompts > 0,
-      title: "Add the questions your buyers ask AI assistants",
-      detail: counts.prompts > 0 ? `${counts.prompts} active ${counts.prompts === 1 ? "question" : "questions"}` : "Written the way a buyer would type them",
-      action: (
-        <Can do="tracking.manage">
-          <LinkButton href="/prompts">
-            Add questions <ArrowRight className="h-4 w-4" aria-hidden />
-          </LinkButton>
-        </Can>
-      ),
-    },
-    {
-      done: counts.answers > 0,
-      warn: tried,
-      title: tried ? "Tried a first audit: no answers yet" : "Run a first audit of about 10 questions",
-      detail: enginesOff
-        ? "Every engine is switched off in Settings, so an audit has nothing to ask. Switch at least one on first."
-        : tried
-        ? latest?.outcome.reason
-          ? `${latest.outcome.reason.title}. Fix that, then run it again.`
-          : "Every run failed. See Engines for the reason, then run it again."
-        : "Start small: 10 questions, asked once each, takes a few minutes.",
-      action: enginesOff ? (
-        <Can do="settings.manage">
-          <LinkButton href="/settings?tab=engines" variant="primary">
-            Switch engines on <ArrowRight className="h-4 w-4" aria-hidden />
-          </LinkButton>
-        </Can>
-      ) : tried ? (
-        <div className="flex flex-wrap gap-2">
-          <Can do="view.engines">
-            <LinkButton href="/engines" variant="primary">
-              See how to fix <ArrowRight className="h-4 w-4" aria-hidden />
-            </LinkButton>
-          </Can>
-          <RunAuditButton label="Run again" variant="secondary" />
-        </div>
-      ) : (
-        <RunAuditButton label="Run audit" />
-      ),
-    },
-  ];
-  return (
-    <Card>
-      <div className="border-b border-zinc-100 px-5 py-4">
-        <h2 className="text-md font-semibold text-zinc-900">Get {brandName} measured</h2>
-        <p className="mt-0.5 text-sm text-zinc-500">Three steps to the first real answers. Nothing is shown until engines have actually answered.</p>
-      </div>
-      <ol className="divide-y divide-zinc-100">
-        {steps.map((s, i) => (
-          <li key={s.title} className="flex flex-wrap items-center gap-4 px-5 py-4">
-            <span
-              className={cn(
-                "flex h-8 w-8 shrink-0 items-center justify-center rounded-full text-sm font-semibold",
-                s.done ? "bg-emerald-100 text-emerald-800" : s.warn ? "bg-amber-100 text-amber-800" : "bg-zinc-100 text-zinc-700"
-              )}
-            >
-              {s.done ? <Check className="h-4 w-4" aria-hidden /> : s.warn ? <AlertTriangle className="h-4 w-4" aria-hidden /> : i + 1}
-              <span className="sr-only">{s.done ? "Done: " : s.warn ? "Needs attention: " : `Step ${i + 1}: `}</span>
-            </span>
-            <div className="min-w-0 flex-1">
-              <div className={cn("font-medium", s.done ? "text-zinc-500 line-through decoration-zinc-400" : "text-zinc-900")}>{s.title}</div>
-              <div className="text-sm text-zinc-500">{s.detail}</div>
-            </div>
-            {!s.done && s.action}
-          </li>
-        ))}
-      </ol>
     </Card>
   );
 }

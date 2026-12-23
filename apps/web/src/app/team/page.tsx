@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { requirePage } from "@/lib/team/page";
-import { accessConfig } from "@/lib/team/access";
+import { accessConfig, companyDomains } from "@/lib/team/access";
 import { Notice, PageHeader } from "@/components/ui";
 import { TeamClient } from "./TeamClient";
 
@@ -22,6 +22,10 @@ export default async function TeamPage() {
       ) : !ready ? (
         <Notice tone="danger" title="Team login is not set up correctly, so nobody can sign in">
           Check PRISMGEO_ACCESS_TEAM_DOMAIN (like example.cloudflareaccess.com) and PRISMGEO_ACCESS_AUD, then restart PrismGEO.
+        </Notice>
+      ) : !companyDomains().length ? (
+        <Notice tone="danger" title="No company domain is set, so nobody can sign in">
+          Add PRISMGEO_TEAM_DOMAINS (like example.com) to .env and restart PrismGEO. Only addresses that end in it can sign in; public mail services such as gmail.com never count.
         </Notice>
       ) : null}
       <TeamClient />

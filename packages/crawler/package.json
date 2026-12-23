@@ -1,6 +1,6 @@
 {
   "name": "@prismgeo/crawler",
-  "version": "1.0.0-beta.6",
+  "version": "1.0.0-beta.7",
   "private": true,
   "type": "module",
   "main": "./src/index.ts",
@@ -15,9 +15,9 @@
     "playwright": "^1.65.1"
   },
   "devDependencies": {
-    "@types/node": "^24.19.4",
+    "@types/node": "^24.19.5",
     "cheerio": "^1.0.0",
-    "tsx": "^4.20.5",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.2"
   }
 }

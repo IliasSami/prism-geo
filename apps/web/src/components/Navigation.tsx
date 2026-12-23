@@ -212,15 +212,14 @@ export function Navigation({
           <LogOut className="h-4 w-4" aria-hidden />
         </a>
       )}
-      <a
-        href="https://github.com/IliasSami/prism-geo"
-        target="_blank"
-        rel="noreferrer"
-        className="tap-target inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-zinc-200/60 hover:text-zinc-700"
-        aria-label="PrismGEO documentation on GitHub"
+      <Link
+        href="/guide"
+        aria-current={pathname === "/guide" ? "page" : undefined}
+        className="tap-target inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg px-2 text-sm font-medium text-zinc-600 hover:bg-zinc-200/60 hover:text-zinc-900"
       >
         <BookOpen className="h-4 w-4" aria-hidden />
-      </a>
+        Guide
+      </Link>
     </div>
   );
 

@@ -7,6 +7,7 @@ import { Button, Card, Field, IconButton, Notice, cn, inputClass, textareaClass,
 import { cleanDomain, cleanedHint, domainError } from "@/components/domain";
 import { LIMITS, questionLines, tooLongMessage } from "@/app/api/_lib/limits";
 import { notRunning } from "@/components/request";
+import { SEARCH_COUNTRIES, searchCountry } from "@prismgeo/core";
 
 interface CompetitorInput {
   name: string;
@@ -53,6 +54,11 @@ export default function SetupWizardPage() {
   // "Repeats per question" is a global setting: only the first client sets it, later ones only when changed
   const [savedRepeats, setSavedRepeats] = useState<number | null>(null);
   const [firstClient, setFirstClient] = useState(true);
+  // Where questions are asked from is global too. It is only sent once this is known to be the first client.
+  const [clientsKnown, setClientsKnown] = useState(false);
+  const [location, setLocation] = useState("United States");
+  const [language, setLanguage] = useState("en");
+  const setsLocation = clientsKnown && firstClient;
   useEffect(() => {
     fetch("/api/settings", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
@@ -62,11 +68,17 @@ export default function SetupWizardPage() {
           setSavedRepeats(n);
           setRepeats(Math.min(5, n));
         }
+        if (typeof d?.engines?.providerLocation === "string") setLocation(d.engines.providerLocation);
+        if (typeof d?.engines?.providerLanguage === "string") setLanguage(d.engines.providerLanguage);
       })
       .catch(() => null);
     fetch("/api/brands", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
-      .then((d) => Array.isArray(d?.brands) && setFirstClient(d.brands.length === 0))
+      .then((d) => {
+        if (!Array.isArray(d?.brands)) return;
+        setFirstClient(d.brands.length === 0);
+        setClientsKnown(true);
+      })
       .catch(() => null);
   }, []);
 
@@ -96,7 +108,10 @@ export default function SetupWizardPage() {
   const own = questionLines(ownQuestions);
   const ownList = own.questions;
   const ownProblem = tooLongMessage(own.tooLong) ?? (ownList.length > LIMITS.prompts ? `At most ${LIMITS.prompts} questions at a time; you have ${ownList.length}.` : null);
-  const step3Valid = questionSource === "generate" || (ownList.length > 0 && !ownProblem);
+  // Questions are written from what the brand does, so that is asked for here when step 1 was left empty
+  const needsProfile = questionSource === "generate" && !description.trim() && !category.trim();
+  const [askProfile, setAskProfile] = useState(false);
+  const step3Valid = questionSource === "generate" ? !needsProfile : (ownList.length > 0 && !ownProblem);
 
   // Move focus to the step title so keyboard and screen-reader users land on the new step
   const firstRender = useRef(true);
@@ -119,6 +134,7 @@ export default function SetupWizardPage() {
       return setError("Fix the highlighted competitor rows, or remove them.");
     }
     setError(null);
+    if (step === 2) setAskProfile(!description.trim() && !category.trim());
     setStep(step + 1);
   }
 
@@ -132,6 +148,10 @@ export default function SetupWizardPage() {
       setStep(2);
       setTouched2(true);
       return setError("Fix the highlighted competitor rows, or remove them.");
+    }
+    if (needsProfile) {
+      setAskProfile(true);
+      return setError("Say in a sentence what the brand does, so PrismGEO can write the questions.");
     }
     if (!step3Valid) return setError(ownProblem ?? `Add at least one question (${LIMITS.promptMin} characters or more), or let PrismGEO write them.`);
     setSubmitting(true);
@@ -150,6 +170,7 @@ export default function SetupWizardPage() {
         },
         competitors: competitors.filter((c) => c.name.trim() && c.domain.trim()).map((c) => ({ name: c.name.trim(), domain: cleanDomain(c.domain) })),
         ...(firstClient || savedRepeats === null || repeats !== Math.min(5, savedRepeats) ? { crawler: { sampleSize: repeats } } : {}),
+        ...(setsLocation ? { engines: { providerLocation: location, providerLanguage: language } } : {}),
         ...(questionSource === "own"
           ? { prompts: ownList.map((query) => ({ query, intent: "category", persona: "buyer" })) }
           : { promptLimit: promptCount }),
@@ -184,8 +205,12 @@ export default function SetupWizardPage() {
   return (
     <div className="mx-auto max-w-2xl space-y-6 py-2">
       <header>
-        <h1 className="text-xl font-semibold tracking-tight text-zinc-900 sm:text-2xl">Add a client</h1>
-        <p className="mt-1 text-base text-zinc-500">Three short steps. You can change these later in Settings.</p>
+        <h1 className="text-xl font-semibold tracking-tight text-zinc-900 sm:text-2xl">{setsLocation ? "Welcome to PrismGEO" : "Add a client"}</h1>
+        <p className="mt-1 text-base text-zinc-500">
+          {setsLocation
+            ? "PrismGEO asks AI assistants the questions your buyers ask, and shows who they name. Add the first client to measure: three short steps, all of them easy to change later. No engine is asked anything until you start an audit."
+            : "Three short steps. You can change these later in Settings."}
+        </p>
       </header>
 
       {/* Progress */}
@@ -290,7 +315,7 @@ export default function SetupWizardPage() {
                   </Field>
                 </div>
                 <div className="sm:col-span-2">
-                  <Field label="What you do" htmlFor="brand-description" hint="One or two sentences. PrismGEO writes the buyer questions from this.">
+                  <Field label="What you do" htmlFor="brand-description" hint="One or two sentences. Needed if PrismGEO writes the buyer questions for you.">
                     <textarea
                       id="brand-description"
                       rows={2}
@@ -423,6 +448,22 @@ export default function SetupWizardPage() {
 
                 {questionSource === "generate" ? (
                   <div className="space-y-2">
+                    {askProfile && (
+                      <div className="pb-3">
+                        <Field label={`What ${brandName.trim() || "the brand"} does`} htmlFor="brand-description-late" hint="One or two sentences. The questions are written from this.">
+                          <textarea
+                            id="brand-description-late"
+                            rows={2}
+                            maxLength={LIMITS.description}
+                            aria-invalid={Boolean(error) && needsProfile}
+                            className={cn(textareaClass, Boolean(error) && needsProfile && "border-red-400")}
+                            placeholder="e.g. Accounting software for small online shops"
+                            value={description}
+                            onChange={(e) => setDescription(e.target.value)}
+                          />
+                        </Field>
+                      </div>
+                    )}
                     <div className="flex items-center justify-between">
                       <label htmlFor="prompt-count" className="text-sm font-medium text-zinc-700">
                         How many questions
@@ -470,6 +511,41 @@ export default function SetupWizardPage() {
                   </Field>
                 )}
 
+                {setsLocation ? (
+                  <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                    <Field label="Where your buyers are" htmlFor="buyer-country" hint="AI answers differ by country. Used for every client.">
+                      <select
+                        id="buyer-country"
+                        className={inputClass}
+                        value={location}
+                        onChange={(e) => {
+                          const languages = searchCountry(e.target.value)?.languages ?? [];
+                          setLocation(e.target.value);
+                          if (languages.length && !languages.some((l) => l.code === language)) setLanguage(languages[0].code);
+                        }}
+                      >
+                        {!searchCountry(location) && <option value={location}>{location}</option>}
+                        {SEARCH_COUNTRIES.map((c) => (
+                          <option key={c.code} value={c.name}>
+                            {c.name}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                    <Field label="Language of the results" htmlFor="buyer-language">
+                      <select id="buyer-language" className={inputClass} value={language} onChange={(e) => setLanguage(e.target.value)}>
+                        {(searchCountry(location)?.languages ?? [{ code: language, label: language }]).map((l) => (
+                          <option key={l.code} value={l.code}>
+                            {l.label}
+                          </option>
+                        ))}
+                      </select>
+                    </Field>
+                  </div>
+                ) : (
+                  <p className="text-sm text-zinc-600">Questions are asked from {location}, as for your other clients. You can change this in Settings → Engines &amp; access.</p>
+                )}
+
                 <Field
                   label="Ask each question"
                   htmlFor="repeats"
@@ -509,6 +585,11 @@ export default function SetupWizardPage() {
                 <ArrowLeft className="h-4 w-4" aria-hidden />
                 Back
               </Button>
+            ) : setsLocation ? (
+              // Without a client every page leads back here, so there is nothing to cancel to
+              <Link href="/guide" className={buttonClass("ghost")}>
+                How it works
+              </Link>
             ) : (
               <Link href="/" className={buttonClass("ghost")}>
                 Cancel

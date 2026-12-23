@@ -8,6 +8,8 @@ interface ConnectorInfo {
   ready: boolean;
   claudeDesktop: { configPath: string; config: unknown };
   claudeCode: string;
+  /** People sign in through a team login; the token then works on the PrismGEO computer only. */
+  teamLogin: boolean;
   httpUrl: string;
   token: string;
 }
@@ -87,6 +89,7 @@ export default function ClaudeConnectorPanel() {
 
       {info && (
         <>
+          {info.teamLogin && <Notice tone="info">Set this up on the computer PrismGEO runs on. The token does not work through the team address.</Notice>}
           <Card>
             <CardHeader title="1. Claude Desktop (recommended)" />
             <div className="space-y-3 p-5">
@@ -106,18 +109,20 @@ export default function ClaudeConnectorPanel() {
             </div>
           </Card>
 
-          <Card>
-            <CardHeader title="3. claude.ai (web and mobile)" />
-            <div className="space-y-3 p-5">
-              <p className="text-base text-zinc-600">
-                claude.ai reaches connectors from Anthropic&apos;s servers, so it cannot see localhost. Expose PrismGEO through an HTTPS tunnel (for
-                example <span className="font-mono text-sm">cloudflared tunnel --url {info.httpUrl.replace("/api/mcp", "")}</span>), then add a custom
-                connector in claude.ai → Settings → Connectors with the URL below.
-              </p>
-              <Notice tone="warning">The token in this URL is the only thing protecting your workspace. Keep it private.</Notice>
-              <CopyBlock label="Connector URL (replace the host with your tunnel)" text={`${info.httpUrl}?token=${info.token}`} />
-            </div>
-          </Card>
+          {!info.teamLogin && (
+            <Card>
+              <CardHeader title="3. claude.ai (web and mobile)" />
+              <div className="space-y-3 p-5">
+                <p className="text-base text-zinc-600">
+                  claude.ai reaches connectors from Anthropic&apos;s servers, so it cannot see localhost. Expose PrismGEO through an HTTPS tunnel (for
+                  example <span className="font-mono text-sm">cloudflared tunnel --url {info.httpUrl.replace("/api/mcp", "")}</span>), then add a custom
+                  connector in claude.ai → Settings → Connectors with the URL below.
+                </p>
+                <Notice tone="warning">The token in this URL is the only thing protecting your workspace. Keep it private.</Notice>
+                <CopyBlock label="Connector URL (replace the host with your tunnel)" text={`${info.httpUrl}?token=${info.token}`} />
+              </div>
+            </Card>
+          )}
         </>
       )}
     </div>

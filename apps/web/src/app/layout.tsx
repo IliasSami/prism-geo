@@ -4,6 +4,7 @@ import Link from "next/link";
 import { Navigation } from "@/components/Navigation";
 import { AuditProvider, AuditTrigger } from "@/components/CrawlModal";
 import { HideOn } from "@/components/HideOn";
+import { PageHelp } from "@/components/guide/PageHelp";
 import { ActionBell } from "@/components/ActionBell";
 import { getRawDb } from "@prismgeo/db";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
@@ -120,6 +121,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 )}
               </div>
               <div className="flex items-center gap-2">
+                <PageHelp />
                 <Can do="settings.manage">
                   <ActionBell />
                 </Can>

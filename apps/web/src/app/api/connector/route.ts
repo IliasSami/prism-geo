@@ -4,6 +4,7 @@ import fs from "node:fs";
 import { getDbPath } from "@prismgeo/db";
 import { getConnectorToken } from "@prismgeo/mcp";
 import { route } from "../_lib/http";
+import { accessConfig, isLocalRequest } from "../../../lib/team/access";
 
 export const dynamic = "force-dynamic";
 
@@ -18,6 +19,12 @@ function workspaceRoot(): string {
   }
 }
 
+/** Where Claude Desktop keeps its settings on the system PrismGEO runs on. */
+const CONFIG_PATH: Partial<Record<NodeJS.Platform, string>> = {
+  darwin: "~/Library/Application Support/Claude/claude_desktop_config.json",
+  win32: "%APPDATA%\\Claude\\claude_desktop_config.json",
+};
+
 /** Ready-to-paste setup for connecting Claude (Desktop, Code, claude.ai) to this workspace. */
 export const GET = route("connector", async (request: Request) => {
   const dbPath = getDbPath();
@@ -26,7 +33,9 @@ export const GET = route("connector", async (request: Request) => {
   // Absolute node + tsx paths: Claude Desktop launches connectors without the shell's PATH
   const tsx = path.join(root, "node_modules", "tsx", "dist", "cli.mjs");
   const stdioEntry = path.join(root, "packages", "mcp", "src", "stdio.ts");
-  const origin = new URL(request.url).origin.replace("0.0.0.0", "localhost");
+  // The token only works on this computer once there is a team login, so the address must be the local one
+  const teamLogin = accessConfig().enabled;
+  const origin = teamLogin && !isLocalRequest(request.headers) ? `http://localhost:${process.env.PRISMGEO_PORT || 3333}` : new URL(request.url).origin.replace("0.0.0.0", "localhost");
   const token = getConnectorToken();
   // Prefer a stable node symlink over the versioned binary, which moves on every upgrade
   const node = ["/opt/homebrew/bin/node", "/usr/local/bin/node"].find((p) => fs.existsSync(p)) || process.execPath;
@@ -34,7 +43,7 @@ export const GET = route("connector", async (request: Request) => {
   return NextResponse.json({
     ready: fs.existsSync(tsx) && fs.existsSync(stdioEntry),
     claudeDesktop: {
-      configPath: "~/Library/Application Support/Claude/claude_desktop_config.json",
+      configPath: CONFIG_PATH[process.platform] ?? "~/.config/Claude/claude_desktop_config.json",
       config: {
         mcpServers: {
           prismgeo: {
@@ -46,6 +55,7 @@ export const GET = route("connector", async (request: Request) => {
       },
     },
     claudeCode: `claude mcp add --transport http prismgeo ${origin}/api/mcp --header "Authorization: Bearer ${token}"`,
+    teamLogin,
     httpUrl: `${origin}/api/mcp`,
     token,
   });

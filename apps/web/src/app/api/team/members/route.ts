@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { z } from "zod";
 import { addMember, getAllBrands, getMember, getMemberByEmail, listActivity, listMembers, removeMember, updateMember } from "@prismgeo/db";
 import { ROLE_IDS, ROLES } from "@prismgeo/core";
+import { accessConfig, companyDomains, isCompanyEmail } from "../../../../lib/team/access";
 import { currentActor, noteDetail } from "../../../../lib/team/actor";
 import { jsonError, parseBody, route } from "../../_lib/http";
 import { idSchema, nameSchema } from "../../_lib/validate";
@@ -35,12 +36,21 @@ function clientsProblem(role: string, brandIds: string[] | null): string | null 
   return brandIds?.some((id) => !known.has(id)) ? "One of the chosen clients no longer exists. Reload the page." : null;
 }
 
+/** Why an address cannot be on the team, or null. Without team login or named domains there is no rule yet. */
+function addressProblem(email: string): string | null {
+  const domains = companyDomains();
+  if (!domains.length && !accessConfig().enabled) return null;
+  if (!domains.length) return "Set your company domain first (PRISMGEO_TEAM_DOMAINS in .env), then restart PrismGEO";
+  return isCompanyEmail(email) ? null : `Use a company address ending in ${domains.map((d) => `@${d}`).join(" or ")}. Other addresses cannot sign in.`;
+}
+
 const isSelf = (email: string) => currentActor()?.kind === "member" && currentActor()?.email === email;
 const SELF = "You cannot change your own access. Ask another admin, or do it on the computer PrismGEO runs on.";
 
 export const GET = route("team/members GET", async () => {
   return NextResponse.json({
-    members: listMembers(),
+    members: listMembers().map((m) => ({ ...m, outsideCompany: Boolean(addressProblem(m.email)) })),
+    domains: companyDomains(),
     activity: listActivity(100),
     clients: getAllBrands().map((b) => ({ id: b.id, name: b.name })),
   });
@@ -51,6 +61,8 @@ export const POST = route("team/members POST", async (request: Request) => {
   if (!parsed.ok) return parsed.response;
   const { email, name, role, brandIds } = parsed.data;
   noteDetail(`${email}: ${ROLES[role].label}`);
+  const wrongAddress = addressProblem(email);
+  if (wrongAddress) return jsonError(wrongAddress, 400);
   if (getMemberByEmail(email)) return jsonError(`${email} is already on the list`, 409);
   const problem = clientsProblem(role, brandIds);
   if (problem) return jsonError(problem, 400);
@@ -64,6 +76,8 @@ export const PATCH = route("team/members PATCH", async (request: Request) => {
   const current = getMember(id);
   if (!current) return jsonError("That person is no longer on the list. Reload the page.", 404);
   if (isSelf(current.email)) return jsonError(SELF, 409);
+  const wrongAddress = patch.active === true ? addressProblem(current.email) : null;
+  if (wrongAddress) return jsonError(wrongAddress, 400);
   const role = patch.role ?? current.role;
   const changes = [
     patch.role && patch.role !== current.role && ROLES[patch.role].label,

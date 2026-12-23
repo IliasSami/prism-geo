@@ -1,9 +1,10 @@
 import type { Metadata } from "next";
+import { headers } from "next/headers";
 import { Lock } from "lucide-react";
 import { ROLES } from "@prismgeo/core";
 import { Card, EmptyState, LinkButton, PageHeader, buttonClass } from "@/components/ui";
 import { can, permissionsOf } from "@/lib/team/actor";
-import { accessConfig } from "@/lib/team/access";
+import { accessConfig, isCompanyEmail, verifiedEmail } from "@/lib/team/access";
 import { pageActor } from "@/lib/team/page";
 import { visibleBrands } from "@/app/api/_lib/brand";
 
@@ -15,16 +16,20 @@ export default async function NoAccessPage() {
   const actor = await pageActor();
   const noClient = actor && !can(actor, "clients.manage") && visibleBrands(actor).length === 0;
   // Through the team address someone is signed in, even when the team list does not know them
+  const email = !actor && accessConfig().enabled ? await verifiedEmail(new Headers(await headers())) : null;
+  const outside = email !== null && !isCompanyEmail(email);
   const signedIn = actor ? actor.kind === "member" : accessConfig().enabled;
   return (
     <div className="space-y-6">
-      <PageHeader title={actor ? "No access" : "You are not on the team list"} />
+      <PageHeader title={actor ? "No access" : outside ? "Use your work address" : "You are not on the team list"} />
       <Card>
         <EmptyState
           icon={<Lock className="h-5 w-5" />}
-          title={!actor ? "Ask an admin to add you" : noClient ? "No client is shared with you yet" : "Your role does not open this page"}
+          title={outside ? "Only company addresses can sign in" : !actor ? "Ask an admin to add you" : noClient ? "No client is shared with you yet" : "Your role does not open this page"}
           description={
-            !actor
+            outside
+              ? "You signed in with an address outside the company. Sign out and use your work e-mail."
+              : !actor
               ? "You signed in, but this address is not on the PrismGEO team list, or it was switched off. An admin adds people under People."
               : noClient
                 ? "Ask an admin to choose which clients you can see."
