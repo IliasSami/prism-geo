@@ -4,6 +4,8 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 
 ## Unreleased
 
+## 1.0.0-beta.6 (2026-12-24)
+
 ### New
 
 - **Team login, roles and an activity log.** With Cloudflare Access in front (`PRISMGEO_ACCESS_TEAM_DOMAIN`, `PRISMGEO_ACCESS_AUD`), several people can share one PrismGEO. The new **People** page gives each person one of eight roles and, optionally, only some clients; an admin can preview any role. The server checks the role on every page, API route and MCP tool, and changes, exports and refused attempts are logged. Without these variables PrismGEO stays a single-user app with no login. People are kept in `data/team.db`; the main database is unchanged.
@@ -16,6 +18,9 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 
 ### Fixed
 
+- A cited page nested thousands of levels deep, made to hang a parser, is skipped instead of slowing PrismGEO down.
+- Dependencies: Next.js 15.5.31, and patched `hono` and `@hono/node-server`.
+- Follow-ups of the daily audit no longer start empty audits, listed as failed, while an engine's allowance for the day is used up. They look again two hours later, and engines with room are still asked.
 - Other websites can no longer show the dashboard inside a frame (clickjacking).
 - Stopping an audit takes effect during its pauses and waits, not only at the next question.
 - Gemini answers are read again. Gemini now serves a second page layout (`section[data-test-id="model-response"]`) without the old `message-content` element; since mid-December every answer in that layout failed as "no readable answer" and fell back to paid routes. Both layouts are read.

@@ -1,6 +1,6 @@
 {
   "name": "@prismgeo/web",
-  "version": "1.0.0-beta.5",
+  "version": "1.0.0-beta.6",
   "private": true,
   "scripts": {
     "dev": "next dev -H ${PRISMGEO_HOST:-127.0.0.1} -p ${PRISMGEO_PORT:-3333}",
@@ -16,7 +16,7 @@
     "@prismgeo/mcp": "workspace:*",
     "jose": "^6.2.13",
     "lucide-react": "^1.89.0",
-    "next": "15.5.29",
+    "next": "15.5.31",
     "playwright": "^1.65.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",

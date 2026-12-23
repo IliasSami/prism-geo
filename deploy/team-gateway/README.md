@@ -34,6 +34,7 @@ You need a Cloudflare account, `cloudflared` and `npx wrangler login`. **Do the 
 
 - In a private window the address shows the Cloudflare login, also `https://anything.<your-project>.pages.dev`.
 - Someone allowed by Access but not in **People** gets "No access".
+- **No code arrives?** Cloudflare sends one only to addresses the Access policy allows, and shows "a code has been emailed" either way. Check the policy first, then spam (sender `noreply@notify.cloudflare.com`). The first e-mails can take several minutes; use the newest code.
 - With PrismGEO stopped, the address says it is not reachable.
 
 To take the address offline at once, stop the tunnel or remove the Access policy. PrismGEO on the computer keeps working.

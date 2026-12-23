@@ -1,7 +1,7 @@
 import { ENGINE_IDS } from "@prismgeo/core";
 import { getActiveBrand, getRawDb, getSettings, setSettings } from "@prismgeo/db";
 import { runPendingCalibration } from "./calibrate";
-import { runAutopilot } from "./autopilot";
+import { engineRoomVia, runAutopilot } from "./autopilot";
 import { runTeamQueue, yieldTeamAudit } from "./team-queue";
 import { CrawlerOrchestrator, BatchRunningError, recoverInterruptedBatches, type EngineName } from "./crawler-orchestrator";
 
@@ -188,8 +188,8 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
     const engines = ALL_ENGINES.filter((e) => engineSettings[e] !== false);
     const perDay = Math.min(200, Math.max(1, Number(settings.schedulePromptsPerDay ?? 15)));
     const sampleSize = Math.min(5, Math.max(1, Number(settings.sampleSize ?? 1)));
-    const scheduleFollowUp = (brandId: string, batchId: string | null, count: number) => {
-      const blocked = batchId ? blockedEnginesOf(batchId).filter((e) => (engines as string[]).includes(e)) : [];
+    const scheduleFollowUp = (brandId: string, batchId: string | null, count: number, waiting: string[] = []) => {
+      const blocked = [...new Set([...waiting, ...(batchId ? blockedEnginesOf(batchId).filter((e) => (engines as string[]).includes(e)) : [])])];
       updateState((s) => {
         const followUps = { ...(s.followUps || {}) };
         if (blocked.length === 0 || count >= FOLLOW_UPS_PER_DAY) delete followUps[brandId];
@@ -198,6 +198,9 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
       });
     };
 
+    /** Looks again after the usual gap; counts as one of the day's follow-ups, so it ends as before. */
+    const postpone = (brandId: string, f: FollowUp, waiting: string[]) => scheduleFollowUp(brandId, null, f.count + 1, waiting);
+
     // Follow-up slices for engines that were rate-limited earlier today
     for (const [brandId, f] of dueFollowUps) {
       const followEngines = engines.filter((e) => f.engines.includes(e));
@@ -205,15 +208,22 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
         scheduleFollowUp(brandId, null, FOLLOW_UPS_PER_DAY);
         continue;
       }
+      // Allowances still used up: an audit now would ask nothing and be listed as failed
+      const ready = followEngines.filter((e) => engineRoomVia(e, brandId, now.getTime()).room > 0);
+      if (ready.length === 0) {
+        postpone(brandId, f, followEngines);
+        continue;
+      }
       try {
         const batchId = await CrawlerOrchestrator.executeBatch({
           brandId,
-          promptIdsByEngine: stalestPromptIdsByEngine(brandId, followEngines, perDay),
-          engines: followEngines,
+          promptIdsByEngine: stalestPromptIdsByEngine(brandId, ready, perDay),
+          engines: ready,
           sampleSize,
           onStarted: (id) => noteBatch(id, true),
         });
-        scheduleFollowUp(brandId, batchId, f.count + 1);
+        // Engines left out this time stay on the list for the next one
+        scheduleFollowUp(brandId, batchId, f.count + 1, followEngines.filter((e) => !ready.includes(e)));
       } catch (err) {
         if (err instanceof BatchRunningError) continue; // retried on the next check
         console.error("[Scheduler] Follow-up slice failed:", (err as Error).message);

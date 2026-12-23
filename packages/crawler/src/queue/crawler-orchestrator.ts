@@ -155,15 +155,37 @@ const API_ENGINES: EngineName[] = ENGINE_IDS.filter((e) => ENGINES[e].routes.key
 /** Downloads a cited page and returns its readable text ("" when unusable). */
 export type CitedPageFetcher = (url: string) => Promise<string>;
 
-/** Readable text of an HTML page, one block per paragraph. */
+/** Real pages nest a few dozen levels; only one made to hang a parser goes beyond this. */
+const MAX_PAGE_DEPTH = 400;
+/** Nested blocks repeat each other's text, so what comes out can be far larger than the page. */
+const MAX_PAGE_TEXT = 6_000_000;
+
+/** Whether any element sits deeper than `max`. Level by level, so it cannot overflow the call stack itself. */
+function deeperThan(root: { children: unknown[] }, max: number): boolean {
+  let level = [root];
+  for (let depth = 0; level.length > 0; depth++) {
+    if (depth > max) return true;
+    const next: Array<{ children: unknown[] }> = [];
+    for (const node of level) for (const child of node.children as Array<{ children?: unknown[] }>) if (child.children?.length) next.push(child as { children: unknown[] });
+    level = next;
+  }
+  return false;
+}
+
+/** Readable text of an HTML page, one block per paragraph; "" for a page nested too deeply to be a real one. */
 export function pageTextFromHtml(html: string): string {
   const $ = cheerio.load(html);
+  if (deeperThan($.root()[0] as unknown as { children: unknown[] }, MAX_PAGE_DEPTH)) return "";
   $("script, style, noscript, svg, nav, footer, header, form, aside, [role='navigation'], [aria-hidden='true']").remove();
-  return $("h1, h2, h3, h4, p, li, td")
-    .map((_, el) => $(el).text().replace(/\s+/g, " ").trim())
-    .get()
-    .filter((t) => t.length > 0)
-    .join("\n\n");
+  const blocks: string[] = [];
+  let size = 0;
+  for (const el of $("h1, h2, h3, h4, p, li, td").toArray()) {
+    const text = $(el).text().replace(/\s+/g, " ").trim();
+    if (!text) continue;
+    blocks.push(text);
+    if ((size += text.length) > MAX_PAGE_TEXT) break;
+  }
+  return blocks.join("\n\n");
 }
 
 const defaultCitedPageFetcher: CitedPageFetcher = async (url) => {

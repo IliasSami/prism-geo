@@ -311,3 +311,37 @@ test("made way once, stopped by hand later: it stays stopped", async () => {
   await runTeamQueue(noon, fake(() => false, "stopped"));
   assert.equal(audit(r.id).status, "cancelled");
 });
+
+test("a follow-up starts no audit while the allowances are used, and asks only engines with room", async () => {
+  const { CrawlerOrchestrator } = await import("../src/queue/crawler-orchestrator");
+  const real = CrawlerOrchestrator.executeBatch;
+  CrawlerOrchestrator.executeBatch = fake(() => true) as typeof real;
+  const left = () => (sqlite.prepare("SELECT value_json FROM system_settings WHERE key = 'schedule_state'").get() as { value_json: string }).value_json;
+  const due = (count: number) => setSettings("schedule_state", { lastRunDate: "2026-11-02", followUps: { b1: { date: "2026-11-02", engines: ["perplexity", "chatgpt"], next: new Date(noon - 1000).toISOString(), count } } });
+  const settings = { scheduleEnabled: true, scheduleHour: 9, scheduleTimeZone: "UTC", schedulePromptsPerDay: 2 };
+  try {
+    setSettings("engine_settings", { mode: "hybrid", keysFirst: ["chatgpt", "perplexity"] });
+    setSettings("byok_api_keys", { dataforseo: "a:b" });
+    setSettings("crawler_settings", { ...settings, paidDailyLimitUsd: 0 });
+    due(0);
+    await runScheduledAuditsIfDue(new Date(noon));
+    assert.equal(calls.length, 0);
+    const f = JSON.parse(left()).followUps.b1;
+    assert.deepEqual([f.engines.sort(), f.count, f.next], [["chatgpt", "perplexity"], 1, new Date(noon + 2 * 3_600_000).toISOString()]);
+    due(3);
+    await runScheduledAuditsIfDue(new Date(noon));
+    assert.deepEqual([calls.length, JSON.parse(left()).followUps], [0, {}], "the last one of the day ends it");
+
+    setSettings("crawler_settings", { ...settings, paidDailyLimitUsd: 100 });
+    setSettings("engine_settings", { mode: "hybrid", keysFirst: ["chatgpt"], browserOnly: ["perplexity"] });
+    setSettings("browser_blocks", { perplexity: { blocks: 1, lastBlockAt: new Date(noon).toISOString(), until: new Date(noon + 6 * 3_600_000).toISOString(), reason: "x" } });
+    due(0);
+    await runScheduledAuditsIfDue(new Date(noon));
+    assert.deepEqual(calls.map((c) => c.engines), [["chatgpt"]]);
+    assert.deepEqual(JSON.parse(left()).followUps.b1.engines, ["perplexity"], "the one without room waits for the next follow-up");
+  } finally {
+    CrawlerOrchestrator.executeBatch = real;
+    setSettings("byok_api_keys", {});
+    setSettings("browser_blocks", {});
+  }
+});
