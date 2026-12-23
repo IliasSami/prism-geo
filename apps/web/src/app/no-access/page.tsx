@@ -1,8 +1,9 @@
 import type { Metadata } from "next";
 import { Lock } from "lucide-react";
 import { ROLES } from "@prismgeo/core";
-import { Card, EmptyState, LinkButton, PageHeader } from "@/components/ui";
+import { Card, EmptyState, LinkButton, PageHeader, buttonClass } from "@/components/ui";
 import { can, permissionsOf } from "@/lib/team/actor";
+import { accessConfig } from "@/lib/team/access";
 import { pageActor } from "@/lib/team/page";
 import { visibleBrands } from "@/app/api/_lib/brand";
 
@@ -13,6 +14,8 @@ export const metadata: Metadata = { title: "No access" };
 export default async function NoAccessPage() {
   const actor = await pageActor();
   const noClient = actor && !can(actor, "clients.manage") && visibleBrands(actor).length === 0;
+  // Through the team address someone is signed in, even when the team list does not know them
+  const signedIn = actor ? actor.kind === "member" : accessConfig().enabled;
   return (
     <div className="space-y-6">
       <PageHeader title={actor ? "No access" : "You are not on the team list"} />
@@ -27,7 +30,7 @@ export default async function NoAccessPage() {
                 ? "Ask an admin to choose which clients you can see."
                 : `You are signed in as ${ROLES[actor.role].label}. Ask an admin if you need this page.`
           }
-          action={actor && !noClient && permissionsOf(actor).includes("view.summary") ? <LinkButton href="/">Back to Overview</LinkButton> : undefined}
+          action={actor && !noClient && permissionsOf(actor).includes("view.summary") ? <LinkButton href="/">Back to Overview</LinkButton> : signedIn ? <a href="/cdn-cgi/access/logout" className={buttonClass("secondary", "md")}>Sign in with another address</a> : undefined}
         />
       </Card>
     </div>

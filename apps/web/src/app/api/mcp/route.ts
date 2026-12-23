@@ -1,12 +1,13 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createPrismMcpServer, getConnectorToken, type StartCrawlArgs } from "@prismgeo/mcp";
 import crypto from "node:crypto";
-import { recordActivity } from "@prismgeo/db";
+import { recordActivity, type AuditPayload } from "@prismgeo/db";
 import { findBrand } from "../_lib/brand";
+import { requestAudit } from "../_lib/requests";
 import { startCrawl } from "../_lib/crawl";
 import { sameOrigin } from "../../../middleware";
 import { accessConfig, isLocalRequest } from "../../../lib/team/access";
-import { can, resolveActor, runAs, type Actor } from "../../../lib/team/actor";
+import { can, currentActor, resolveActor, runAs, type Actor } from "../../../lib/team/actor";
 
 export const dynamic = "force-dynamic";
 
@@ -35,6 +36,13 @@ function authorized(request: Request): boolean {
 function startCrawlInProcess(args: StartCrawlArgs): unknown {
   const brand = findBrand(args.brandId);
   if (!brand) throw new Error("That client does not exist");
+  const actor = currentActor();
+  if (actor?.kind === "member") {
+    const asked = requestAudit(actor, brand, { engines: args.engines, promptLimit: args.promptLimit });
+    if (!asked.ok) throw new Error(asked.error);
+    const { request, merged, leftOut } = asked.body;
+    return { queued: true, merged, requestId: request.id, questions: (request.payload as AuditPayload).total, leftOut, note: "It waits for its turn: after the daily audit and within the free limits. Progress is on the Requests page." };
+  }
   const result = startCrawl(brand, { engines: args.engines, sampleSize: args.sampleSize, promptLimit: args.promptLimit });
   if (!result.ok) throw new Error(result.body.error);
   return result.body;
@@ -54,7 +62,7 @@ async function identify(request: Request): Promise<{ actor: Actor } | { response
     return { actor: { kind: "owner", email: "this computer", name: "This computer", role: "admin", realRole: "admin", brandIds: null } };
   }
   // The middleware lets this path through, so a web page must not be able to use the person's sign-in here
-  if (!sameOrigin(request.headers.get("sec-fetch-site"), request.headers.get("origin"), request.headers.get("host") || "")) return { response: refused(403, "Cross-origin requests are not allowed") };
+  if (!sameOrigin(request.headers.get("sec-fetch-site"), request.headers.get("origin"), request.headers.get("x-forwarded-host") || request.headers.get("host") || "")) return { response: refused(403, "Cross-origin requests are not allowed") };
   const actor = await resolveActor(request.headers);
   return actor ? { actor } : { response: refused(401, "Sign in with an address on the PrismGEO team list") };
 }

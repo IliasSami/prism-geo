@@ -1,4 +1,7 @@
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
+import { discussionCounts } from "@prismgeo/db";
+import { can } from "@/lib/team/actor";
+import { DiscussButton } from "@/components/team/Discuss";
 import { requirePage } from "@/lib/team/page";
 import { redirect } from "next/navigation";
 import Link from "next/link";
@@ -26,7 +29,7 @@ const COLS = "lg:grid lg:grid-cols-[minmax(14rem,1fr)_180px_120px_80px] lg:items
  * next steps drawn from what the engines actually named and cited when answering it.
  */
 export default async function OpportunitiesPage({ searchParams }: { searchParams: Promise<{ priority?: string; page?: string }> }) {
-  await requirePage("view.insights");
+  const actor = await requirePage("view.insights");
   const params = await searchParams;
   const brand = await activeBrandFromCookies();
   if (!brand) redirect("/setup");
@@ -48,6 +51,7 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
     return `/opportunities${sp.size ? `?${sp}` : ""}`;
   };
   const count = (p: Opportunity["priority"]) => all.filter((o) => o.priority === p).length;
+  const discussions = can(actor, "collab") ? discussionCounts(brand.id, "question") : {};
   const latest = getLatestAudit(brand.id);
 
   return (
@@ -159,6 +163,7 @@ export default async function OpportunitiesPage({ searchParams }: { searchParams
                             Answered by {o.prompt.engines.map(engineLabel).join(", ")}
                             {o.prompt.enginesMissingYou.length > 0 && <> · you are missing on {o.prompt.enginesMissingYou.map(engineLabel).join(", ")}</>}
                           </div>
+                          <DiscussButton kind="question" id={o.prompt.id} label={o.prompt.text} brandId={brand.id} count={discussions[o.prompt.id]} />
                         </div>
                       </details>
                     </li>

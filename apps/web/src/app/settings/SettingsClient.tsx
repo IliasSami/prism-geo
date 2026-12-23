@@ -20,7 +20,7 @@ import { AutopilotCard } from "@/components/settings/AutopilotCard";
 import { ENGINES, ENGINE_IDS, SEARCH_COUNTRIES, searchCountry } from "@prismgeo/core";
 import { cleanedHint, domainError } from "@/components/domain";
 import { LIMITS } from "@/app/api/_lib/limits";
-import { NOT_RUNNING, OfflineError, request } from "@/components/request";
+import { notRunning, OfflineError, request } from "@/components/request";
 
 type TabId = "client" | "competitors" | "engines" | "schedule" | "claude" | "data";
 
@@ -143,15 +143,15 @@ function draftProblems(d: Snapshot, brandEdited: boolean): string[] {
 
 const LEAVE_MESSAGE = "You have unsaved changes in Settings. Leave without saving them?";
 
-export default function SettingsPage() {
+export default function SettingsPage({ hasTeamData = false }: { hasTeamData?: boolean }) {
   return (
     <Suspense fallback={null}>
-      <Settings />
+      <Settings hasTeamData={hasTeamData} />
     </Suspense>
   );
 }
 
-function Settings() {
+function Settings({ hasTeamData }: { hasTeamData: boolean }) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -326,7 +326,7 @@ function Settings() {
       setDraft(next);
       setToast({ type: "success", message: "Settings saved" });
     } catch (e) {
-      setToast({ type: "error", message: e instanceof OfflineError ? NOT_RUNNING : (e as Error).message });
+      setToast({ type: "error", message: e instanceof OfflineError ? notRunning() : (e as Error).message });
     } finally {
       setSaving(false);
     }
@@ -1165,6 +1165,11 @@ function Settings() {
                       <a href="/api/backup" onClick={() => setBackupConfirm(false)} className={buttonClass("primary", "sm")}>
                         <Download className="h-4 w-4" aria-hidden /> Download backup
                       </a>
+                      {hasTeamData && (
+                        <a href="/api/backup?part=team" className={buttonClass("secondary", "sm")}>
+                          <Download className="h-4 w-4" aria-hidden /> Team data (people, tasks, comments)
+                        </a>
+                      )}
                       <Button size="sm" onClick={() => setBackupConfirm(false)}>
                         Cancel
                       </Button>

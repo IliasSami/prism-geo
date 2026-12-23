@@ -12,6 +12,8 @@ import { formatWhen } from "@/components/ui";
 import { AccessProvider, Can, PreviewBar, type Viewer } from "@/components/team/Access";
 import { permissionsOf } from "@/lib/team/actor";
 import { pageActor } from "@/lib/team/page";
+import { accessConfig } from "@/lib/team/access";
+import { LiveProvider } from "@/components/team/Live";
 
 export const dynamic = "force-dynamic";
 
@@ -53,7 +55,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
       </html>
     );
   }
-  const viewer: Viewer = { name: actor.name, email: actor.email, role: actor.role, previewing: actor.role !== actor.realRole, permissions: permissionsOf(actor) };
+  const viewer: Viewer = { name: actor.name, email: actor.email, role: actor.role, previewing: actor.role !== actor.realRole, remote: actor.kind === "member", team: accessConfig().enabled, permissions: permissionsOf(actor) };
   const brand = await activeBrandFromCookies();
   const activePromptCount = brand
     ? Number((getRawDb().prepare("SELECT COUNT(*) AS n FROM prompts WHERE brand_id = ? AND active = 1").get(brand.id) as { n: number }).n)
@@ -82,6 +84,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           Skip to content
         </a>
         <AccessProvider viewer={viewer}>
+        <LiveProvider brandId={brand?.id} enabled={viewer.team}>
         <AuditProvider brandId={brand?.id} brandName={brand?.name} totalPrompts={activePromptCount} engines={engineOptions}>
           <Navigation
             brandId={brand?.id}
@@ -144,6 +147,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </main>
           </div>
         </AuditProvider>
+        </LiveProvider>
         </AccessProvider>
       </body>
     </html>

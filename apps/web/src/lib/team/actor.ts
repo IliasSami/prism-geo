@@ -32,6 +32,9 @@ function withPreview(actor: Actor, headers: Headers): Actor {
   return isRole(wanted) ? { ...actor, role: wanted } : actor;
 }
 
+/** The addresses a person's tasks may be under: on this computer that is also the listed admins. */
+export const addressesOf = (actor: Actor): string[] => (actor.kind === "owner" ? [actor.email, ...adminEmails()] : [actor.email]);
+
 const OWNER: Actor = { kind: "owner", email: "this computer", name: "This computer", role: "admin", realRole: "admin", brandIds: null };
 
 /** The person behind a request, or null when nobody allowed is signed in. */
@@ -42,9 +45,12 @@ export async function resolveActor(headers: Headers): Promise<Actor | null> {
 
   const email = await verifiedEmail(headers, config);
   if (!email) return null;
-  if (adminEmails().includes(email)) return withPreview({ kind: "member", email, name: email, role: "admin", realRole: "admin", brandIds: null }, headers);
   // Read on every request, so removing or changing a person takes effect at once
   const m = getMemberByEmail(email);
+  if (adminEmails().includes(email)) {
+    if (m) touchMember(m);
+    return withPreview({ kind: "member", email, name: m?.name ?? email, role: "admin", realRole: "admin", brandIds: null }, headers);
+  }
   if (!m || !m.active || !isRole(m.role)) return null;
   touchMember(m);
   // A guest without a client list sees no client, never all of them

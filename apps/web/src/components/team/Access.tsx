@@ -5,7 +5,7 @@ import Link from "next/link";
 import { Eye } from "lucide-react";
 import { ROLES, type Permission, type Role } from "@prismgeo/core";
 import { Button } from "@/components/ui";
-import { NOT_RUNNING } from "@/components/request";
+import { notRunning } from "@/components/request";
 
 export interface Viewer {
   name: string;
@@ -13,6 +13,10 @@ export interface Viewer {
   role: Role;
   /** An admin looking at the app as another role. */
   previewing: boolean;
+  /** Signed in through the team login, not on the computer PrismGEO runs on. */
+  remote: boolean;
+  /** A team login is set up, so there may be other people. */
+  team: boolean;
   permissions: Permission[];
 }
 
@@ -50,7 +54,7 @@ export async function setPreview(role: Role | null): Promise<string | null> {
     const res = await fetch("/api/team/preview", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ role }) });
     if (!res.ok) return ((await res.json().catch(() => null)) as { error?: string } | null)?.error || "The preview could not be changed.";
   } catch {
-    return NOT_RUNNING;
+    return notRunning();
   }
   window.location.assign(role ? "/" : "/team");
   return null;

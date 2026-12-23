@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import crypto from "node:crypto";
 import { z } from "zod";
 import { getRawDb } from "@prismgeo/db";
 import { jsonError, parseBody, route } from "../_lib/http";
 import { resolveBrand } from "../_lib/brand";
+import { noteDetail } from "../../../lib/team/actor";
+import { CHANGED_MEANWHILE, addCompetitor, competitorProblem } from "../_lib/tracking";
 import { LIMITS, brandIdSchema, domainSchema, idSchema, nameSchema, stringListSchema } from "../_lib/validate";
 
 export const dynamic = "force-dynamic";
@@ -23,12 +24,20 @@ const patchSchema = z.strictObject({
   name: nameSchema("competitor name").optional(),
   domain: domainSchema.optional(),
   aliases: aliasesSchema.optional(),
+  // What the page showed before the change; refused when it is no longer true
+  expected: z.strictObject({ name: z.string(), domain: z.string(), aliases: z.array(z.string()) }).optional(),
 });
 
 const deleteSchema = z.strictObject({ brandId: brandIdSchema, id: idSchema("Competitor id") });
 
-const tracked = (brandId: string, domain: string, exceptId?: string) =>
-  Boolean(getRawDb().prepare("SELECT 1 FROM competitors WHERE brand_id = ? AND lower(domain) = ? AND id IS NOT ?").get(brandId, domain, exceptId ?? null));
+const parseAliases = (json: string): string[] => {
+  try {
+    const list = JSON.parse(json || "[]");
+    return Array.isArray(list) ? list.filter((a): a is string => typeof a === "string") : [];
+  } catch {
+    return [];
+  }
+};
 
 /** Competitors tracked for ?brandId= or this browser's client. */
 export const GET = route("competitors GET", async (request: Request) => {
@@ -37,14 +46,6 @@ export const GET = route("competitors GET", async (request: Request) => {
   const rows = getRawDb()
     .prepare("SELECT id, name, domain, aliases_json FROM competitors WHERE brand_id = ? ORDER BY created_at")
     .all(resolved.brand.id) as Array<{ id: string; name: string; domain: string; aliases_json: string }>;
-  const parseAliases = (json: string): string[] => {
-    try {
-      const list = JSON.parse(json || "[]");
-      return Array.isArray(list) ? list.filter((a): a is string => typeof a === "string") : [];
-    } catch {
-      return [];
-    }
-  };
   return NextResponse.json({
     brandId: resolved.brand.id,
     competitors: rows.map((r) => ({ id: r.id, name: r.name, domain: r.domain, aliases: parseAliases(r.aliases_json) })),
@@ -59,13 +60,10 @@ export const POST = route("competitors POST", async (request: Request) => {
   if (!resolved.ok) return resolved.response;
   const { brand } = resolved;
   const { name, domain, aliases } = parsed.data;
-  if (domain === brand.domain) return jsonError(`${domain} is ${brand.name}'s own domain, not a competitor`, 400);
-  if (tracked(brand.id, domain)) return jsonError(`${domain} is already tracked`, 409);
-  const id = `cmp-${crypto.randomBytes(6).toString("hex")}`;
-  getRawDb()
-    .prepare("INSERT INTO competitors (id, brand_id, name, domain, aliases_json) VALUES (?, ?, ?, ?, ?)")
-    .run(id, brand.id, name, domain, JSON.stringify(aliases ?? []));
-  return NextResponse.json({ success: true, id });
+  noteDetail(name);
+  const problem = competitorProblem(brand, domain);
+  if (problem) return jsonError(problem.error, problem.status);
+  return NextResponse.json({ success: true, id: addCompetitor(brand, { name, domain, aliases }) });
 });
 
 /** Updates a competitor; only the fields that are sent change (omitting aliases keeps them). */
@@ -75,15 +73,18 @@ export const PATCH = route("competitors PATCH", async (request: Request) => {
   const resolved = resolveBrand(request, parsed.data.brandId);
   if (!resolved.ok) return resolved.response;
   const { brand } = resolved;
-  const { id, name, domain, aliases } = parsed.data;
+  const { id, name, domain, aliases, expected } = parsed.data;
   const sqlite = getRawDb();
-  if (!sqlite.prepare("SELECT 1 FROM competitors WHERE id = ? AND brand_id = ?").get(id, brand.id)) {
+  const current = sqlite.prepare("SELECT name, domain, aliases_json FROM competitors WHERE id = ? AND brand_id = ?").get(id, brand.id) as { name: string; domain: string; aliases_json: string } | undefined;
+  if (!current) {
     return jsonError("That competitor is not tracked for this client (reload the page)", 404);
   }
-  if (domain !== undefined) {
-    if (domain === brand.domain) return jsonError(`${domain} is ${brand.name}'s own domain, not a competitor`, 400);
-    if (tracked(brand.id, domain, id)) return jsonError(`${domain} is already tracked`, 409);
+  noteDetail(current.name);
+  if (expected && (expected.name !== current.name || expected.domain !== current.domain || JSON.stringify(expected.aliases) !== JSON.stringify(parseAliases(current.aliases_json)))) {
+    return jsonError(CHANGED_MEANWHILE, 409);
   }
+  const problem = domain === undefined ? null : competitorProblem(brand, domain, id);
+  if (problem) return jsonError(problem.error, problem.status);
   const sets: string[] = [];
   const values: string[] = [];
   if (name !== undefined) {
@@ -109,6 +110,8 @@ export const DELETE = route("competitors DELETE", async (request: Request) => {
   if (!parsed.ok) return parsed.response;
   const resolved = resolveBrand(request, parsed.data.brandId);
   if (!resolved.ok) return resolved.response;
+  const gone = getRawDb().prepare("SELECT name FROM competitors WHERE id = ? AND brand_id = ?").get(parsed.data.id, resolved.brand.id) as { name: string } | undefined;
+  if (gone) noteDetail(gone.name);
   const res = getRawDb().prepare("DELETE FROM competitors WHERE id = ? AND brand_id = ?").run(parsed.data.id, resolved.brand.id);
   return res.changes ? NextResponse.json({ success: true }) : jsonError("That competitor is not tracked for this client (reload the page)", 404);
 });

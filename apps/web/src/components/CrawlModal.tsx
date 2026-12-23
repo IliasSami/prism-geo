@@ -5,10 +5,10 @@ import { createPortal } from "react-dom";
 import { usePathname, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Play, X, Check, AlertTriangle, Loader2, Info } from "lucide-react";
-import { Button, Badge, Dot, cn, engineLabel, buttonClass, type Tone } from "./ui";
+import { Button, Badge, Dot, Field, cn, engineLabel, buttonClass, inputClass, type Tone } from "./ui";
 import { auditOutcome, issueLine, isRealOutcome, type EngineState, type Issue } from "./engine-copy";
-import { useCan } from "@/components/team/Access";
-import { NOT_RUNNING } from "./request";
+import { useViewer } from "@/components/team/Access";
+import { notRunning } from "./request";
 
 /** Engine status as shown everywhere else (components/insights/engine-state.ts). */
 export interface EngineOption {
@@ -22,6 +22,14 @@ export interface EngineOption {
   apiFallback: boolean;
   /** Name of the paid route ("DataForSEO", "OpenAI API", ...), when one is saved. */
   routeLabel?: string | null;
+}
+
+/** Answer of /api/requests for an audit. */
+interface QueueAnswer {
+  queued: boolean;
+  merged: boolean;
+  request: { payload: { total: number } };
+  leftOut: { answered: number; requested: number };
 }
 
 interface AuditStatus {
@@ -88,25 +96,37 @@ export function useAudit() {
   return useContext(AuditContext);
 }
 
+/**
+ * How this person's audits run: "now" on the computer PrismGEO runs on, "queue" for team members,
+ * whose audits wait their turn, "ask" when someone else has to approve them first.
+ */
+export function useAuditMode(): "now" | "queue" | "ask" | null {
+  const viewer = useViewer();
+  if (viewer?.permissions.includes("crawl.run")) return viewer.remote ? "queue" : "now";
+  return viewer?.permissions.includes("crawl.request") ? "ask" : null;
+}
+
 /** The header / mobile-bar trigger. */
 export function AuditTrigger({ compact = false }: { compact?: boolean }) {
   const { openAudit, available } = useAudit();
-  if (!useCan("crawl.run")) return null;
+  const mode = useAuditMode();
+  if (!mode) return null;
+  const label = mode === "ask" ? "Ask for an audit" : "Run audit";
   return compact ? (
     <button
       type="button"
       onClick={(e) => openAudit(e.currentTarget)}
       disabled={!available}
       className={buttonClass("secondary", "sm", "h-10 gap-1.5 px-3")}
-      aria-label="Run audit"
+      aria-label={label}
     >
       <Play className="h-4 w-4 text-accent-600" aria-hidden />
-      Run
+      {mode === "ask" ? "Audit" : "Run"}
     </button>
   ) : (
     <button type="button" onClick={(e) => openAudit(e.currentTarget)} disabled={!available} className={buttonClass("primary", "md")}>
       <Play className="h-4 w-4" aria-hidden />
-      Run audit
+      {label}
     </button>
   );
 }
@@ -114,8 +134,8 @@ export function AuditTrigger({ compact = false }: { compact?: boolean }) {
 /** A call to action for empty states. */
 export function RunAuditButton({ label = "Run an audit", variant = "primary" }: { label?: string; variant?: "primary" | "secondary" }) {
   const { openAudit, available, enginesOff } = useAudit();
-  const allowed = useCan("crawl.run");
-  if (!available || !allowed) return null;
+  const mode = useAuditMode();
+  if (!available || !mode) return null;
   if (enginesOff)
     return (
       <Link href="/settings?tab=engines" className={buttonClass(variant, "md")}>
@@ -125,7 +145,7 @@ export function RunAuditButton({ label = "Run an audit", variant = "primary" }: 
   return (
     <button type="button" onClick={(e) => openAudit(e.currentTarget)} className={buttonClass(variant, "md")}>
       <Play className="h-4 w-4" aria-hidden />
-      {label}
+      {mode === "ask" ? "Ask for an audit" : label}
     </button>
   );
 }
@@ -159,7 +179,12 @@ export function AuditProvider({
   const [submitting, setSubmitting] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const allowed = useCan("crawl.run");
+  const mode = useAuditMode();
+  const queued = mode !== "now";
+  const allowed = mode !== null;
+  const [reason, setReason] = useState("");
+  const [again, setAgain] = useState(false);
+  const [sent, setSent] = useState<QueueAnswer | null>(null);
   const available = Boolean(brandId) && allowed;
   const enginesOff = engines.length > 0 && engines.every((e) => !e.enabled);
   // Per engine, the active questions it has never answered (for "Unanswered"); null until loaded
@@ -193,6 +218,7 @@ export function AuditProvider({
   useEffect(() => {
     if (!open) return;
     setError(null);
+    setSent(null);
     setQuestions((q) => (q >= totalPrompts ? 0 : q));
     // Engines switched off (or not set up) since the last open are taken out of the selection
     setSelected((cur) => {
@@ -205,6 +231,8 @@ export function AuditProvider({
         .then((r) => (r.ok ? r.json() : null))
         .then((d) => d?.gaps && setGaps(d.gaps as Record<string, number>))
         .catch(() => null);
+    // What follows is about running an audit now; the team's queue decides that by itself
+    if (queued) return setRepeats(1);
     fetch("/api/settings", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => d?.crawler?.sampleSize && setRepeats(Math.min(5, Math.max(1, Number(d.crawler.sampleSize)))))
@@ -278,6 +306,16 @@ export function AuditProvider({
     setSubmitting(true);
     setError(null);
     try {
+      if (queued) {
+        const body = { kind: "audit", brandId, engines: chosen, promptLimit: questions <= 0 ? undefined : questions, scope: gapsOnly ? "gaps" : "all", reason, ...(again && { repeat: true }) };
+        const res = await fetch("/api/requests", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) return setError(data.error || `The audit could not be sent (error ${res.status}).`);
+        setSent(data as QueueAnswer);
+        setReason("");
+        setAgain(false);
+        return router.refresh();
+      }
       const res = await fetch("/api/crawl/start", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -292,7 +330,7 @@ export function AuditProvider({
         setAudit({ ...IDLE, status: "running", batchId: data.batchId, totalRuns: runs, currentPrompt: "Starting browsers…" });
       }
     } catch (e) {
-      setError(e instanceof TypeError ? NOT_RUNNING : `The audit could not be started: ${(e as Error).message}.`);
+      setError(e instanceof TypeError ? notRunning() : `The audit could not be started: ${(e as Error).message}.`);
     } finally {
       setSubmitting(false);
     }
@@ -314,7 +352,7 @@ export function AuditProvider({
       }
     } catch {
       setStopping(false);
-      setError(NOT_RUNNING);
+      setError(notRunning());
     }
   }
 
@@ -332,11 +370,13 @@ export function AuditProvider({
   const outcome = finished ? auditOutcome(audit.completedRuns + noOverview, notCaptured, audit.issues) : null;
   const realIssues = audit.issues.filter((i) => !isRealOutcome(i.kind));
 
-  const title = running ? "Audit in progress" : outcome ? outcome.title : "Run an audit";
+  const title = running ? "Audit in progress" : outcome ? outcome.title : sent ? (sent.queued ? "In the queue" : "Sent for approval") : mode === "ask" ? "Ask for an audit" : "Run an audit";
   const subtitle = running
     ? "It keeps running if you close this window."
     : outcome
       ? outcome.detail
+      : sent
+        ? "You can follow it on the Requests page."
       : `Ask the engines ${brandName ? `${brandName}'s` : "your"} questions and store their real answers.`;
 
   const dialog = (
@@ -366,12 +406,23 @@ export function AuditProvider({
         </div>
 
         <div className="flex-1 space-y-5 overflow-y-auto overscroll-contain px-5 py-5">
-          {!running && !finished && enginesOff && (
+          {sent && (
+            <div className="space-y-2 text-base text-zinc-800" aria-live="polite">
+              <p>
+                {sent.merged
+                  ? "Someone already asked for the same questions, so you were added to that request."
+                  : `${sent.request.payload.total} ${sent.request.payload.total === 1 ? "answer" : "answers"} will be asked for${sent.queued ? ", as soon as no other audit runs and the free limits allow it. The daily audit always goes first." : " once someone approves it."}`}
+              </p>
+              {sent.leftOut.answered > 0 && <p className="text-sm text-zinc-600">{sent.leftOut.answered} left out: answered in the last 24 hours.</p>}
+              {sent.leftOut.requested > 0 && !sent.merged && <p className="text-sm text-zinc-600">{sent.leftOut.requested} left out: another request covers them.</p>}
+            </div>
+          )}
+          {!running && !finished && !sent && enginesOff && (
             <div role="note" className="rounded-xl border border-amber-200 bg-amber-50/60 p-3 text-sm text-amber-900">
               <EnginesOffNote onNavigate={close} />
             </div>
           )}
-          {!running && !finished && (
+          {!running && !finished && !sent && (
             <>
               <fieldset>
                 <legend className="text-sm font-medium text-zinc-700">Questions</legend>
@@ -387,26 +438,30 @@ export function AuditProvider({
                         questions === n ? "bg-white text-zinc-900 shadow-card" : "text-zinc-600 hover:text-zinc-900"
                       )}
                     >
-                      {n === -1 ? "Unanswered" : n === 0 ? `All ${totalPrompts}` : `First ${n}`}
+                      {n === -1 ? "Unanswered" : n === 0 ? `All ${totalPrompts}` : queued ? n : `First ${n}`}
                     </button>
                   ))}
                 </div>
                 <p className="mt-1.5 text-xs text-zinc-500">
                   You have {totalPrompts} active {totalPrompts === 1 ? "question" : "questions"}.{" "}
-                  {questionOptions.length > 0 && "A smaller audit starts with the first active ones. "}
+                  {questionOptions.length > 0 && (queued ? "A smaller audit asks the ones that have waited longest. " : "A smaller audit starts with the first active ones. ")}
                   {gapsOnly &&
                     `Unanswered: each engine asks only the questions it has never answered, so every engine ends up covering every question${
                       gaps ? ` (${chosen.map((e) => `${engineLabel(e)} ${gaps[e] ?? 0}`).join(", ") || "no engine selected"})` : ""
                     }. `}
-                  To re-check them every day, turn on the daily schedule in{" "}
-                  <Link href="/settings?tab=schedule" onClick={close} className="font-medium text-accent-700 underline-offset-2 hover:underline">
-                    Settings → Schedule
-                  </Link>{" "}
-                  (it is off until you do).
+                  {!queued && (
+                    <>
+                      To re-check them every day, turn on the daily schedule in{" "}
+                      <Link href="/settings?tab=schedule" onClick={close} className="font-medium text-accent-700 underline-offset-2 hover:underline">
+                        Settings → Schedule
+                      </Link>{" "}
+                      (it is off until you do).
+                    </>
+                  )}
                 </p>
               </fieldset>
 
-              <fieldset>
+              {!queued && <fieldset>
                 <legend className="text-sm font-medium text-zinc-700">Ask each question</legend>
                 <div className="mt-2 grid grid-cols-5 gap-1.5 rounded-lg bg-zinc-100 p-1">
                   {[1, 2, 3, 4, 5].map((n) => (
@@ -426,7 +481,7 @@ export function AuditProvider({
                   ))}
                 </div>
                 <p className="mt-1.5 text-xs text-zinc-500">AI answers vary between asks; asking more times gives tighter ranges but takes longer.</p>
-              </fieldset>
+              </fieldset>}
 
               <fieldset>
                 <legend className="text-sm font-medium text-zinc-700">Engines</legend>
@@ -479,6 +534,18 @@ export function AuditProvider({
                   })}
                 </ul>
               </fieldset>
+
+              {queued && (
+                <div className="space-y-3">
+                  <Field label={again ? "Why ask again" : "Why (optional)"} htmlFor="audit-reason">
+                    <input id="audit-reason" maxLength={500} required={again} className={inputClass} value={reason} onChange={(e) => setReason(e.target.value)} />
+                  </Field>
+                  <label className="flex cursor-pointer items-start gap-3 text-sm text-zinc-700">
+                    <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-accent-600" checked={again} onChange={(e) => setAgain(e.target.checked)} />
+                    <span>Also ask questions that were answered in the last 24 hours (otherwise they are left out)</span>
+                  </label>
+                </div>
+              )}
             </>
           )}
 
@@ -548,15 +615,23 @@ export function AuditProvider({
         )}
 
         <div className="flex items-center justify-between gap-3 border-t border-zinc-100 bg-zinc-50/60 px-5 py-3">
-          {!running && !finished ? (
+          {sent ? (
+            <>
+              <Button onClick={close}>Close</Button>
+              <Link href="/requests" onClick={close} className={buttonClass("primary")}>
+                Open Requests
+              </Link>
+            </>
+          ) : !running && !finished ? (
             <>
               <span className="text-sm text-zinc-600 tabular">
-                {gapsOnly && !gaps ? "up to " : ""}
-                {runs} {runs === 1 ? "answer" : "answers"} · {estimate(gapEngines, questionCount, repeats)}
+                {(gapsOnly && !gaps) || queued ? "up to " : ""}
+                {runs} {runs === 1 ? "answer" : "answers"}
+                {!queued && <> · {estimate(gapEngines, questionCount, repeats)}</>}
               </span>
-              <Button variant="primary" onClick={start} disabled={submitting || enginesOff || chosen.length === 0 || questionCount === 0}>
+              <Button variant="primary" onClick={start} disabled={submitting || enginesOff || chosen.length === 0 || questionCount === 0 || (queued && again && !reason.trim())}>
                 {submitting ? <Loader2 className="h-4 w-4 animate-spin" aria-hidden /> : <Play className="h-4 w-4" aria-hidden />}
-                Start audit
+                {mode === "ask" ? "Send" : queued ? "Add to the queue" : "Start audit"}
               </Button>
             </>
           ) : finished && outcome ? (

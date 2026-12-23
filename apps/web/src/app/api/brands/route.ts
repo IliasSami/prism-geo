@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getActiveBrand, createBrand, setActiveBrand, getRawDb } from "@prismgeo/db";
+import { getActiveBrand, createBrand, setActiveBrand, getRawDb, deleteTeamWork } from "@prismgeo/db";
 import { closeStaleBatches } from "@prismgeo/crawler";
 import { jsonError, parseBody, route } from "../_lib/http";
 import { brandFromRequest, findBrand, setActiveBrandCookie, visibleBrands } from "../_lib/brand";
@@ -127,5 +127,6 @@ export const DELETE = route("brands DELETE", async (request: Request) => {
     return jsonError("An audit is running for this client. Wait for it to finish, then delete.", 409);
   }
   sqlite.prepare("DELETE FROM brands WHERE id = ?").run(id);
+  deleteTeamWork(id);
   return NextResponse.json({ success: true });
 });

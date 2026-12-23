@@ -2,6 +2,7 @@ import { ENGINE_IDS } from "@prismgeo/core";
 import { getActiveBrand, getRawDb, getSettings, setSettings } from "@prismgeo/db";
 import { runPendingCalibration } from "./calibrate";
 import { runAutopilot } from "./autopilot";
+import { runTeamQueue } from "./team-queue";
 import { CrawlerOrchestrator, BatchRunningError, recoverInterruptedBatches, type EngineName } from "./crawler-orchestrator";
 
 /**
@@ -246,6 +247,43 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
 /** True while the rolling daily audit is starting or running its slices (the autopilot waits for it). */
 export const rollingAuditRunning = () => running;
 
+/**
+ * Whether today's rolling audit still has to run: "due" from its hour until every client was
+ * started, "soon" in the hour before. Audits the team asked for keep out of its way.
+ */
+export function dailyAuditState(now = new Date()): "off" | "later" | "soon" | "due" | "done" {
+  const settings = getSettings<ScheduleSettings>("crawler_settings", {});
+  if (!settings.scheduleEnabled) return "off";
+  const tz = settings.scheduleTimeZone && isValidTimeZone(settings.scheduleTimeZone) ? settings.scheduleTimeZone : serverTimeZone();
+  const hour = Math.min(23, Math.max(0, Number(settings.scheduleHour ?? 9)));
+  const local = zonedDateHour(now, tz);
+  if (getSettings<ScheduleState>(STATE_KEY, {}).lastRunDate === local.date) {
+    // Already done today, but tomorrow's may be an hour away (a schedule at or just after midnight)
+    return hour === 0 && local.hour === 23 ? "soon" : "done";
+  }
+  if (local.hour >= hour) return "due";
+  return local.hour === hour - 1 ? "soon" : "later";
+}
+
+/** Engines the daily audit will ask again today for this client (they were at a limit earlier). */
+export function followUpEngines(brandId: string, now = new Date()): string[] {
+  const settings = getSettings<ScheduleSettings>("crawler_settings", {});
+  if (!settings.scheduleEnabled) return [];
+  const tz = settings.scheduleTimeZone && isValidTimeZone(settings.scheduleTimeZone) ? settings.scheduleTimeZone : serverTimeZone();
+  const f = getSettings<ScheduleState>(STATE_KEY, {}).followUps?.[brandId];
+  return f && f.date === zonedDateHour(now, tz).date && f.count < FOLLOW_UPS_PER_DAY ? f.engines : [];
+}
+
+/** Questions per engine the daily audit needs each day, over all clients. */
+export function dailyAuditNeed(): number {
+  const settings = getSettings<ScheduleSettings>("crawler_settings", {});
+  if (!settings.scheduleEnabled) return 0;
+  const perDay = Math.min(200, Math.max(1, Number(settings.schedulePromptsPerDay ?? 15)));
+  const sampleSize = Math.min(5, Math.max(1, Number(settings.sampleSize ?? 1)));
+  const rows = getRawDb().prepare("SELECT COUNT(*) AS n FROM prompts WHERE active = 1 GROUP BY brand_id").all() as Array<{ n: number }>;
+  return rows.reduce((sum, r) => sum + Math.min(perDay, Number(r.n)), 0) * sampleSize;
+}
+
 /** Starts the once-a-minute schedule check (idempotent across dev hot reloads). */
 export function startScheduler(): void {
   const g = globalThis as any;
@@ -257,7 +295,11 @@ export function startScheduler(): void {
     // A queued calibration of Google's location signal starts by itself once nothing blocks it
     runPendingCalibration(getActiveBrand()?.id ?? null).catch((err) => console.error("[Calibration]", err));
     // Autopilot: keeps covering unanswered questions by itself until every engine has answered them all
-    runAutopilot().catch((err) => console.error("[Autopilot]", err));
+    runAutopilot()
+      .catch((err) => console.error("[Autopilot]", err))
+      // Last, so audits the team asked for only use what the others leave
+      .then(() => runTeamQueue())
+      .catch((err) => console.error("[Team queue]", err));
   }, 60_000);
   console.log("[Scheduler] Rolling audit scheduler started");
 }

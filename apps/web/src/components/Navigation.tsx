@@ -3,18 +3,28 @@
 import { useState, useEffect, useRef } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Users, Target, Link2, MessageSquareText, ListChecks, Cpu, Settings, Menu, X, BookOpen, ChevronDown, UserCog } from "lucide-react";
+import { LayoutDashboard, Users, Target, Link2, MessageSquareText, ListChecks, Cpu, Settings, Menu, X, BookOpen, ChevronDown, UserCog, Sun, Inbox, ListTodo, FileText, LogOut } from "lucide-react";
 import type { Permission } from "@prismgeo/core";
 import { ROLES } from "@prismgeo/core";
 import { useViewer } from "./team/Access";
+import { useLiveCounts } from "./team/Live";
 import { BrandSwitcher } from "./BrandSwitcher";
 import { LogoMark } from "./brand/Logo";
 
 /**
- * Five decision pages plus setup. Labels are the page titles. Old URLs (/sov, /competitors,
+ * Shared work, five decision pages, and setup. Labels are the page titles. Old URLs (/sov, /competitors,
  * /fan-out, /brand) redirect, see next.config.
  */
-export const navigationGroups: Array<{ title: string; items: Array<{ label: string; href: string; icon: typeof Users; needs: Permission }> }> = [
+export const navigationGroups: Array<{ title: string; items: Array<{ label: string; href: string; icon: typeof Users; needs: Permission; teamOnly?: boolean }> }> = [
+  {
+    title: "Work",
+    items: [
+      { label: "Today", href: "/today", icon: Sun, needs: "collab" },
+      { label: "Tasks", href: "/tasks", icon: ListTodo, needs: "collab" },
+      { label: "Requests", href: "/requests", icon: Inbox, needs: "tracking.suggest", teamOnly: true },
+      { label: "Reports", href: "/reports", icon: FileText, needs: "view.summary" },
+    ],
+  },
   {
     title: "Insights",
     items: [
@@ -48,12 +58,15 @@ function PendingBar() {
 }
 
 /** Pages that show one client's data; before the first client exists they have nothing to show. */
-const NEEDS_CLIENT = new Set(["/", "/visibility", "/opportunities", "/citations", "/responses", "/prompts"]);
+const NEEDS_CLIENT = new Set(["/", "/visibility", "/opportunities", "/citations", "/responses", "/prompts", "/today", "/tasks", "/requests", "/reports"]);
 
 function NavLinks({ pathname, onNavigate, hasClient }: { pathname: string; onNavigate?: () => void; hasClient: boolean }) {
-  const permissions = useViewer()?.permissions ?? [];
+  const viewer = useViewer();
+  const permissions = viewer?.permissions ?? [];
+  const live = useLiveCounts();
+  const waiting: Record<string, { n: number; what: string }> = { "/requests": { n: live.decisions, what: "waiting for your decision" }, "/tasks": { n: live.tasks, what: "assigned to you" } };
   // Pages the role does not open are left out, and so is a group with none left
-  const groups = navigationGroups.map((g) => ({ ...g, items: g.items.filter((i) => permissions.includes(i.needs)) })).filter((g) => g.items.length);
+  const groups = navigationGroups.map((g) => ({ ...g, items: g.items.filter((i) => permissions.includes(i.needs) && (!i.teamOnly || viewer?.team)) })).filter((g) => g.items.length);
   return (
     <div className="space-y-5">
       {!hasClient && permissions.includes("clients.manage") && (
@@ -92,6 +105,12 @@ function NavLinks({ pathname, onNavigate, hasClient }: { pathname: string; onNav
                   >
                     <item.icon className={`h-4 w-4 shrink-0 transition-colors ${isActive ? "text-accent-600" : "text-zinc-500 group-hover:text-zinc-700"}`} aria-hidden />
                     {item.label}
+                    {waiting[item.href]?.n > 0 && (
+                      <span className="ml-auto rounded-full bg-accent-100 px-1.5 text-xs font-medium text-accent-800 tabular">
+                        {waiting[item.href].n}
+                        <span className="sr-only"> {waiting[item.href].what}</span>
+                      </span>
+                    )}
                     <PendingBar />
                   </Link>
                 </li>
@@ -173,7 +192,7 @@ export function Navigation({
 
   const footer = (
     <div className="flex items-center justify-between px-2.5 text-xs text-zinc-500">
-      {viewer && viewer.email !== "this computer" ? (
+      {viewer?.remote ? (
         <span className="min-w-0">
           <span className="block truncate font-medium text-zinc-700">{viewer.name}</span>
           <span className="block truncate">{ROLES[viewer.role].label}</span>
@@ -181,11 +200,16 @@ export function Navigation({
       ) : (
         <span>Self-hosted · MIT</span>
       )}
+      {viewer?.remote && (
+        <a href="/cdn-cgi/access/logout" className="tap-target ml-auto inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-zinc-200/60 hover:text-zinc-700" aria-label="Sign out" title="Sign out">
+          <LogOut className="h-4 w-4" aria-hidden />
+        </a>
+      )}
       <a
         href="https://github.com/IliasSami/prism-geo"
         target="_blank"
         rel="noreferrer"
-        className="tap-target inline-flex h-9 w-9 items-center justify-center rounded-lg hover:bg-zinc-200/60 hover:text-zinc-700"
+        className="tap-target inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-lg hover:bg-zinc-200/60 hover:text-zinc-700"
         aria-label="PrismGEO documentation on GitHub"
       >
         <BookOpen className="h-4 w-4" aria-hidden />

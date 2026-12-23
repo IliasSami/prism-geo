@@ -5,6 +5,8 @@ import { usePathname, useRouter } from "next/navigation";
 import { AlertTriangle, Check, ChevronDown, Copy, ExternalLink, Search, X } from "lucide-react";
 import { Button, Card, CardHeader, EmptyState, EntityBadge, cn, engineLabel, entityOf, inputClass, td, th } from "@/components/ui";
 import { Pager, SegmentLinks } from "@/components/insights/parts";
+import { DiscussButton } from "@/components/team/Discuss";
+import { useCan } from "@/components/team/Access";
 import { copyText } from "@/components/clipboard";
 
 export type View = "pages" | "domains" | "passages";
@@ -53,6 +55,8 @@ export function CitationsClient({
   passagePage,
   passagePages,
   passageTotal,
+  brandId,
+  discussions,
 }: {
   view: View;
   rows: SourceRow[];
@@ -66,7 +70,11 @@ export function CitationsClient({
   passagePage: number;
   passagePages: number;
   passageTotal: number;
+  brandId: string;
+  /** Comments and open tasks per site. */
+  discussions: Record<string, number>;
 }) {
+  const mayDiscuss = useCan("collab");
   const router = useRouter();
   const pathname = usePathname();
   const [searchQuery, setSearchQuery] = useState(query);
@@ -169,6 +177,11 @@ export function CitationsClient({
                     <th className={cn(th, "whitespace-nowrap text-right")}>Answers citing</th>
                     <th className={th}>Engines</th>
                     <th className={cn(th, "whitespace-nowrap text-right")}>Best position</th>
+                    {view === "domains" && mayDiscuss && (
+                      <th className={th}>
+                        <span className="sr-only">Discussion</span>
+                      </th>
+                    )}
                   </tr>
                 </thead>
                 <tbody>
@@ -197,6 +210,11 @@ export function CitationsClient({
                       <td className={cn(td, "text-right tabular text-zinc-900")}>{r.answers}</td>
                       <td className={cn(td, "text-sm text-zinc-700")}>{r.engines.map(engineLabel).join(", ") || "–"}</td>
                       <td className={cn(td, "text-right tabular text-zinc-700")}>{r.best}</td>
+                      {view === "domains" && mayDiscuss && (
+                        <td className="py-2 pr-4 text-right">
+                          <DiscussButton compact kind="source" id={r.domain} label={r.domain} brandId={brandId} count={discussions[r.domain]} />
+                        </td>
+                      )}
                     </tr>
                   ))}
                 </tbody>
@@ -223,7 +241,10 @@ export function CitationsClient({
                   return (
                     <li key={r.key}>
                       {view === "domains" ? (
-                        <div className="px-4 py-3">{body}</div>
+                        <div className="px-4 py-3">
+                          {body}
+                          <DiscussButton compact kind="source" id={r.domain} label={r.domain} brandId={brandId} count={discussions[r.domain]} />
+                        </div>
                       ) : (
                         <a href={r.url} target="_blank" rel="noopener noreferrer" className="block px-4 py-3 transition-colors hover:bg-zinc-50">
                           {body}

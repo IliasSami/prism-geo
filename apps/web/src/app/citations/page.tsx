@@ -1,6 +1,7 @@
-import { getRawDb } from "@prismgeo/db";
+import { getRawDb, discussionCounts } from "@prismgeo/db";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
 import { Can } from "@/components/team/Access";
+import { can } from "@/lib/team/actor";
 import { requirePage } from "@/lib/team/page";
 import { Download, Link2 } from "lucide-react";
 import type { Metadata } from "next";
@@ -33,7 +34,7 @@ export default async function CitationsPage({
 }: {
   searchParams: Promise<{ type?: string; q?: string; page?: string; pp?: string; view?: string }>;
 }) {
-  await requirePage("view.insights");
+  const actor = await requirePage("view.insights");
   const params = await searchParams;
   const brand = await activeBrandFromCookies();
   // Without a workspace there is nothing to show (and unscoped queries would mix brands)
@@ -149,6 +150,8 @@ export default async function CitationsPage({
         passagePage={passagePage}
         passagePages={passagePages}
         passageTotal={passageTotal}
+        brandId={brandId}
+        discussions={view === "domains" && can(actor, "collab") ? discussionCounts(brandId, "source") : {}}
       />
     </div>
   );

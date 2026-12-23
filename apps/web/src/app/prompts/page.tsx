@@ -1,5 +1,6 @@
-import { db, schema, eq, getRawDb } from "@prismgeo/db";
+import { db, schema, eq, getRawDb, discussionCounts } from "@prismgeo/db";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
+import { can } from "@/lib/team/actor";
 import { requirePage } from "@/lib/team/page";
 import { Compass } from "lucide-react";
 import type { Metadata } from "next";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Prompts" };
 
 export default async function PromptsPage({ searchParams }: { searchParams: Promise<{ review?: string }> }) {
-  await requirePage("view.insights");
+  const actor = await requirePage("view.insights");
   const params = await searchParams;
   const brand = await activeBrandFromCookies();
   // Without a workspace there is nothing to show (and unscoped queries would mix brands)
@@ -57,7 +58,7 @@ export default async function PromptsPage({ searchParams }: { searchParams: Prom
           />
         </Card>
       ) : (
-        <PromptsClient prompts={prompts} brandId={brand.id} />
+        <PromptsClient prompts={prompts} brandId={brand.id} discussions={can(actor, "collab") ? discussionCounts(brand.id, "question") : {}} />
       )}
     </div>
   );

@@ -76,6 +76,63 @@ export function openTeamDatabase(file: string): DatabaseSync {
           detail TEXT,
           status INTEGER NOT NULL
         );
+        CREATE TABLE IF NOT EXISTS requests (
+          id TEXT PRIMARY KEY,
+          brand_id TEXT NOT NULL,
+          kind TEXT NOT NULL,
+          payload_json TEXT NOT NULL,
+          reason TEXT,
+          status TEXT NOT NULL,
+          created_by TEXT NOT NULL,
+          created_name TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          decided_by TEXT,
+          decided_at TEXT,
+          note TEXT,
+          batch_id TEXT,
+          supporters_json TEXT NOT NULL DEFAULT '[]'
+        );
+        CREATE INDEX IF NOT EXISTS requests_by_brand ON requests (brand_id, status);
+        CREATE TABLE IF NOT EXISTS comments (
+          id TEXT PRIMARY KEY,
+          brand_id TEXT NOT NULL,
+          target_kind TEXT NOT NULL,
+          target_id TEXT NOT NULL,
+          target_label TEXT NOT NULL,
+          body TEXT NOT NULL,
+          author_email TEXT NOT NULL,
+          author_name TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
+        CREATE INDEX IF NOT EXISTS comments_by_target ON comments (brand_id, target_kind, target_id);
+        CREATE TABLE IF NOT EXISTS tasks (
+          id TEXT PRIMARY KEY,
+          brand_id TEXT NOT NULL,
+          target_kind TEXT NOT NULL,
+          target_id TEXT NOT NULL,
+          target_label TEXT NOT NULL,
+          title TEXT NOT NULL,
+          status TEXT NOT NULL,
+          owner_email TEXT,
+          due TEXT,
+          created_by TEXT NOT NULL,
+          created_at TEXT NOT NULL,
+          updated_by TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          version INTEGER NOT NULL DEFAULT 1
+        );
+        CREATE UNIQUE INDEX IF NOT EXISTS tasks_no_twins ON tasks (brand_id, target_kind, target_id, title COLLATE NOCASE) WHERE status <> 'done';
+        CREATE TABLE IF NOT EXISTS frozen_reports (
+          id TEXT PRIMARY KEY,
+          brand_id TEXT NOT NULL,
+          title TEXT NOT NULL,
+          markdown TEXT NOT NULL,
+          answers INTEGER NOT NULL,
+          created_by TEXT NOT NULL,
+          created_name TEXT NOT NULL,
+          created_at TEXT NOT NULL
+        );
         PRAGMA user_version = 1;
       `);
       db.exec("COMMIT");
@@ -169,15 +226,36 @@ export function touchMember(m: TeamMember): void {
   getTeamDb().prepare("UPDATE members SET last_seen_at = ? WHERE id = ?").run(nowIso(), m.id);
 }
 
+/** The activity log keeps one year; older entries go, checked once every 200 new ones. */
+const ACTIVITY_DAYS = 365;
+
 export function recordActivity(e: Omit<ActivityEntry, "id" | "at">): void {
-  getTeamDb()
+  const { lastInsertRowid } = getTeamDb()
     .prepare("INSERT INTO activity (at, actor_email, actor_role, action, brand_id, detail, status) VALUES (?, ?, ?, ?, ?, ?, ?)")
     .run(nowIso(), e.actorEmail, e.actorRole, e.action, e.brandId, e.detail, e.status);
+  if (Number(lastInsertRowid) % 200 === 0) pruneActivity();
+}
+
+export function pruneActivity(now = Date.now()): number {
+  return Number(getTeamDb().prepare("DELETE FROM activity WHERE at < ?").run(new Date(now - ACTIVITY_DAYS * 86_400_000).toISOString()).changes);
+}
+
+/** Finished changes to one client under the given action names, newest first. */
+export function listActivityFor(brandId: string, actions: readonly string[], limit = 10): ActivityEntry[] {
+  if (!teamDbExists() || !actions.length) return [];
+  const rows = getTeamDb()
+    .prepare(`SELECT * FROM activity WHERE brand_id = ? AND status < 300 AND action IN (${actions.map(() => "?").join(", ")}) ORDER BY id DESC LIMIT ?`)
+    .all(brandId, ...actions, limit) as Row[];
+  return rows.map(toActivity);
 }
 
 export function listActivity(limit = 100): ActivityEntry[] {
   if (!teamDbExists()) return [];
-  return (getTeamDb().prepare("SELECT * FROM activity ORDER BY id DESC LIMIT ?").all(limit) as Row[]).map((r) => ({
+  return (getTeamDb().prepare("SELECT * FROM activity ORDER BY id DESC LIMIT ?").all(limit) as Row[]).map(toActivity);
+}
+
+function toActivity(r: Row): ActivityEntry {
+  return {
     id: Number(r.id),
     at: String(r.at),
     actorEmail: String(r.actor_email),
@@ -186,5 +264,5 @@ export function listActivity(limit = 100): ActivityEntry[] {
     brandId: r.brand_id === null ? null : String(r.brand_id),
     detail: r.detail === null ? null : String(r.detail),
     status: Number(r.status),
-  }));
+  };
 }

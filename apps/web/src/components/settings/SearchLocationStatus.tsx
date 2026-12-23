@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Gauge, Loader2, MapPin } from "lucide-react";
 import { Button, Notice } from "../ui";
-import { NOT_RUNNING } from "../request";
+import { notRunning } from "../request";
 
 interface Calibration {
   status: "waiting" | "running" | "done" | "failed";
@@ -44,7 +44,7 @@ function CalibrationPanel({ location }: { location: string }) {
   const start = async () => {
     setError(null);
     const r = await fetch("/api/engines/location/calibrate", { method: "POST", headers: { "content-type": "application/json" }, body: "{}" }).catch(() => null);
-    if (!r) setError(NOT_RUNNING);
+    if (!r) setError(notRunning());
     else if (!r.ok) setError((await r.json().catch(() => ({}))).error || "Could not start");
     load();
   };

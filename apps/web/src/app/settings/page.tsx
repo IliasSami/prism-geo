@@ -1,3 +1,4 @@
+import { teamDbExists } from "@prismgeo/db";
 import { can } from "@/lib/team/actor";
 import { requirePage } from "@/lib/team/page";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
@@ -10,7 +11,7 @@ export const dynamic = "force-dynamic";
 /** All settings for admins. People who only manage tracking get the competitor list on its own. */
 export default async function SettingsPage() {
   const actor = await requirePage("tracking.manage");
-  if (can(actor, "settings.manage")) return <SettingsClient />;
+  if (can(actor, "settings.manage")) return <SettingsClient hasTeamData={teamDbExists()} />;
   const brand = await activeBrandFromCookies();
   return (
     <div className="space-y-6">

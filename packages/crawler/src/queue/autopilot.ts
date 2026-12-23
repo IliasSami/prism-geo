@@ -5,7 +5,7 @@ import { rollingAuditRunning, unansweredPromptIdsByEngine } from "./scheduler";
 import { getCalibration } from "./calibrate";
 import { openActionFor } from "./action-requests";
 import { browserCoolingDown } from "../engines/block-memory";
-import { budgetExhausted, budgetLeftToday } from "../engines/budgets";
+import { budgetExhausted, budgetLeftToday, enginePolicy } from "../engines/budgets";
 import { isProfileConnected } from "../engines/profiles";
 import { apiRouteFor, apiRoutesFor, type ApiKeys } from "../engines/api-engines";
 import { paidAnswersLeftToday, paidRouteEmpty } from "../engines/cost-ladder";
@@ -87,6 +87,12 @@ function lastNotAccepted(engine: string): number | null {
 
 /** What one engine may be asked now, and why not when it may not. */
 export function engineRoom(engine: EngineName, brandId: string, now = Date.now()): { room: number; waiting: string | null } {
+  const { room, waiting } = engineRoomVia(engine, brandId, now);
+  return { room, waiting };
+}
+
+/** engineRoom; `browserUsed` is set when the room is the free browser's budget: questions sent in the last 24 hours. */
+export function engineRoomVia(engine: EngineName, brandId: string, now = Date.now()): { room: number; waiting: string | null; browserUsed?: number } {
   const settings = getSettings<{ mode?: string; keysFirst?: string[]; browserOnly?: string[] }>("engine_settings", {});
   const hybrid = settings.mode !== "byok" && settings.mode !== "stealth";
   const keysFirst = hybrid && Array.isArray(settings.keysFirst) && settings.keysFirst.includes(engine);
@@ -135,7 +141,7 @@ export function engineRoom(engine: EngineName, brandId: string, now = Date.now()
   if (day?.window === "day") return route ? keyRoom() : { room: 0, waiting: `${label} reached its safe daily limit; continues tomorrow` };
   // The hourly cap is handled inside the audit (it waits); what is left of the day decides the slice
   const left = budgetLeftToday(engine, signedIn, now);
-  return { room: Number.isFinite(left) ? left : PAID_SLICE, waiting: null };
+  return { room: Number.isFinite(left) ? left : PAID_SLICE, waiting: null, ...(Number.isFinite(left) ? { browserUsed: enginePolicy(engine, signedIn).perDay - left } : {}) };
 }
 
 /** Turns the autopilot on or off; its status says so at once (the next step follows within minutes). */

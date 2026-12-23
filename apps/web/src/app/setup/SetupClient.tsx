@@ -6,7 +6,7 @@ import Link from "next/link";
 import { Button, Card, Field, IconButton, Notice, cn, inputClass, textareaClass, buttonClass } from "@/components/ui";
 import { cleanDomain, cleanedHint, domainError } from "@/components/domain";
 import { LIMITS, questionLines, tooLongMessage } from "@/app/api/_lib/limits";
-import { NOT_RUNNING } from "@/components/request";
+import { notRunning } from "@/components/request";
 
 interface CompetitorInput {
   name: string;
@@ -159,7 +159,7 @@ export default function SetupWizardPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(payload),
       }).catch(() => {
-        throw new Error(NOT_RUNNING);
+        throw new Error(notRunning());
       });
       if (!res.ok) {
         const message: string = (await res.json().catch(() => ({}))).error || "Could not create the client";

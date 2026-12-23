@@ -31,6 +31,9 @@ export function adminEmails(env: Record<string, string | undefined> = process.en
   return (env.PRISMGEO_ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
 }
 
+/** Set by the team address (deploy/team-gateway) on every request it passes on. */
+export const GATEWAY_HEADER = "x-prismgeo-gateway";
+
 const LOOPBACK = new Set(["localhost", "127.0.0.1", "[::1]", "::1"]);
 
 function hostOf(value: string): string {
@@ -44,12 +47,12 @@ function hostOf(value: string): string {
 /**
  * A request made on this computer itself, not one that arrived through a tunnel or proxy.
  * cloudflared also connects from localhost, so any Cloudflare header rules it out, even if the
- * tunnel was set up to rewrite the Host. When the server listens beyond localhost a Host header
+ * tunnel was set up to rewrite the Host; the team gateway marks its requests as well. When the server listens beyond localhost a Host header
  * proves nothing (anyone on the network can send "localhost"), so nothing counts as local then.
  */
 export function isLocalRequest(headers: Headers, env: Record<string, string | undefined> = process.env): boolean {
   if (env.PRISMGEO_HOST && !LOOPBACK.has(env.PRISMGEO_HOST.trim().toLowerCase())) return false;
-  for (const [name] of headers) if (name.startsWith("cf-") || name === "cdn-loop") return false;
+  for (const [name] of headers) if (name.startsWith("cf-") || name === "cdn-loop" || name === GATEWAY_HEADER) return false;
   const forwardedFor = headers.get("x-forwarded-for");
   if (forwardedFor && !forwardedFor.split(",").every((ip) => /^(127\.\d+\.\d+\.\d+|::1|::ffff:127\.\d+\.\d+\.\d+)$/.test(ip.trim()))) return false;
   const host = headers.get("host");

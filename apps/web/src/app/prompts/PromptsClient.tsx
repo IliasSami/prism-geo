@@ -6,6 +6,7 @@ import { Check, ChevronLeft, ChevronRight, Lock, PauseCircle, Pencil, PlayCircle
 import { Badge, Button, Card, IconButton, Notice, cn, inputClass, textareaClass } from "@/components/ui";
 import { OfflineError, request } from "@/components/request";
 import { useCan } from "@/components/team/Access";
+import { DiscussButton } from "@/components/team/Discuss";
 import { LIMITS, questionLines, tooLongMessage } from "@/app/api/_lib/limits";
 
 interface PromptItem {
@@ -45,7 +46,7 @@ async function callApi(method: Method, body: unknown) {
  * Tracked prompts: add (one per line), edit, pause/resume and delete, singly or in bulk.
  * Filtering and paging happen in the browser; every change goes through /api/prompts.
  */
-export function PromptsClient({ prompts, addOnly = false, brandId }: { prompts: PromptItem[]; addOnly?: boolean; brandId?: string }) {
+export function PromptsClient({ prompts, addOnly = false, brandId, discussions = {} }: { prompts: PromptItem[]; addOnly?: boolean; brandId?: string; discussions?: Record<string, number> }) {
   // Every write names the client this page shows, so another tab switching clients can't redirect it
   const call = (method: Method, body: object) => callApi(method, brandId ? { ...body, brandId } : body);
   const router = useRouter();
@@ -125,7 +126,8 @@ export function PromptsClient({ prompts, addOnly = false, brandId }: { prompts: 
   const saveEdit = () =>
     editing &&
     run(editing.id, async () => {
-      await call("PATCH", editing);
+      const before = prompts.find((p) => p.id === editing.id);
+      await call("PATCH", { ...editing, ...(before && { expected: { queryText: before.queryText, intentType: before.intentType } }) });
       setEditing(null);
       return "Prompt updated";
     });
@@ -249,7 +251,13 @@ export function PromptsClient({ prompts, addOnly = false, brandId }: { prompts: 
 
   if (addOnly) return mayEdit ? addPanel : null;
 
-  const rowActions = (p: PromptItem) =>
+  const rowActions = (p: PromptItem) => (
+    <>
+      {editing?.id !== p.id && <DiscussButton compact kind="question" id={p.id} label={p.queryText} brandId={brandId} count={discussions[p.id]} />}
+      {editActions(p)}
+    </>
+  );
+  const editActions = (p: PromptItem) =>
     !mayEdit ? null : editing?.id === p.id ? (
       <>
         <IconButton aria-label="Save prompt" tone="success" onClick={saveEdit} disabled={busy !== null || editing.queryText.trim().length < LIMITS.promptMin}>
@@ -271,7 +279,7 @@ export function PromptsClient({ prompts, addOnly = false, brandId }: { prompts: 
         <IconButton
           aria-label={p.active ? "Pause prompt" : "Resume prompt"}
           disabled={busy !== null}
-          onClick={() => run(p.id, async () => (await call("PATCH", { id: p.id, active: !p.active }), p.active ? "Prompt paused" : "Prompt resumed"))}
+          onClick={() => run(p.id, async () => (await call("PATCH", { id: p.id, active: !p.active, expected: { active: p.active } }), p.active ? "Prompt paused" : "Prompt resumed"))}
         >
           {p.active ? <PauseCircle className="h-4 w-4" /> : <PlayCircle className="h-4 w-4" />}
         </IconButton>
@@ -448,7 +456,7 @@ export function PromptsClient({ prompts, addOnly = false, brandId }: { prompts: 
                   <th className="w-24 px-4 py-2.5">
                     <span className="sr-only">Status</span>
                   </th>
-                  <th className="w-32 px-4 py-2.5">
+                  <th className="w-44 px-4 py-2.5">
                     <span className="sr-only">Actions</span>
                   </th>
                 </tr>

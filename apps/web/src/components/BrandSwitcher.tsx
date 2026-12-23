@@ -3,7 +3,7 @@
 import { useState, useEffect, useRef } from "react";
 import { ChevronDown, Plus, Check, Loader2 } from "lucide-react";
 import Link from "next/link";
-import { NOT_RUNNING } from "./request";
+import { notRunning } from "./request";
 import { Can } from "./team/Access";
 
 interface BrandItem {
@@ -137,7 +137,7 @@ export function BrandSwitcher({
       }
       setSwitchError(((await res.json().catch(() => null)) as { error?: string } | null)?.error || "Could not switch client. Try again.");
     } catch {
-      setSwitchError(NOT_RUNNING);
+      setSwitchError(notRunning());
     }
     // The list stays open so the message is seen next to the clients
     setLoading(false);

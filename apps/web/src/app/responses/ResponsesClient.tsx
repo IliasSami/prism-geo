@@ -5,6 +5,8 @@ import { useRouter, usePathname } from "next/navigation";
 import { Check, Copy, ExternalLink, Search, X, AlertTriangle } from "lucide-react";
 import { Badge, Button, Card, EmptyState, cn, engineLabel, inputClass, td, th } from "@/components/ui";
 import { Drawer, type HighlightGroup } from "@/components/answers/Drawer";
+import { DiscussPanel } from "@/components/team/Discuss";
+import { useCan } from "@/components/team/Access";
 import { Markdown, makeHighlighter } from "@/components/answers/Markdown";
 import { Pager, SegmentLinks } from "@/components/insights/parts";
 import { copyText } from "@/components/clipboard";
@@ -56,6 +58,7 @@ export function ResponsesClient({
   totalPages,
   total,
   brandName,
+  brandId,
   highlights,
   engineCounts,
 }: {
@@ -66,6 +69,7 @@ export function ResponsesClient({
   totalPages: number;
   total: number;
   brandName: string;
+  brandId: string;
   highlights: HighlightGroup[];
   /** Answers per engine for the current search; only engines with answers are offered. */
   engineCounts: Array<{ engine: string; count: number }>;
@@ -103,6 +107,7 @@ export function ResponsesClient({
     setTimeout(() => setCopy("idle"), ok ? 1500 : 4000);
   };
 
+  const mayDiscuss = useCan("collab");
   const allCount = engineCounts.reduce((s, e) => s + e.count, 0);
 
   return (
@@ -297,6 +302,12 @@ export function ResponsesClient({
             <section aria-label="Answer">
               <Markdown text={open.responseText} highlight={highlight} />
             </section>
+
+            {mayDiscuss && (
+              <section aria-label="Discussion" className="rounded-xl border border-zinc-200 p-4">
+                <DiscussPanel kind="answer" id={open.id} brandId={brandId} />
+              </section>
+            )}
 
             <section>
               <h3 className="mb-2 text-sm font-semibold text-zinc-900">Sources cited ({sourcesHidden(open) ? "n/a" : open.citations.length})</h3>

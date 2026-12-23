@@ -119,6 +119,7 @@ export default async function ResponsesPage({
           totalPages={totalPages}
           total={total}
           brandName={brand.name}
+          brandId={brand.id}
           highlights={highlights}
           engineCounts={engineCounts}
         />
