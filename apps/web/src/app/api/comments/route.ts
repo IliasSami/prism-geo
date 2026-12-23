@@ -4,7 +4,7 @@ import { addComment, deleteComment, getComment, listComments, listTasks } from "
 import { addressesOf, can, currentActor } from "../../../lib/team/actor";
 import { findBrand, resolveBrand } from "../_lib/brand";
 import { jsonError, parseBody, route } from "../_lib/http";
-import { nameOf, ownAddress, peopleFor } from "../_lib/people";
+import { ownAddress, peopleFor, taskView } from "../_lib/people";
 import { resolveTarget, targetSchema } from "../_lib/targets";
 import { brandIdSchema, idSchema } from "../_lib/validate";
 
@@ -33,7 +33,7 @@ export const GET = route("comments GET", async (request: Request) => {
   const anyone = can(actor, "team.manage");
   return NextResponse.json({
     comments: listComments(resolved.brand.id, target).map((c) => ({ id: c.id, body: c.body, author: c.authorName, createdAt: c.createdAt, canDelete: anyone || mine.includes(c.authorEmail) })),
-    tasks: listTasks(resolved.brand.id, target).map((t) => ({ ...t, ownerName: nameOf(t.ownerEmail) })),
+    tasks: listTasks(resolved.brand.id, target).map((t) => taskView(actor, t)),
     people: people.map(({ email, name }) => ({ email, name })),
     me: ownAddress(actor, people),
   });

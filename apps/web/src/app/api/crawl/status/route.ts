@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getRawDb } from "@prismgeo/db";
 import { closeStaleBatches, engineRemedy } from "@prismgeo/crawler";
+import { can, currentActor } from "../../../../lib/team/actor";
 import { route } from "../../_lib/http";
 import { brandFromRequest, findBrand, resolveBrand } from "../../_lib/brand";
 
@@ -67,7 +68,7 @@ export const GET = route("crawl/status", async (request: Request) => {
       issues: [],
       totalRuns: 0,
       percent: 0,
-      currentPrompt: "Ready for crawl run",
+      currentPrompt: "",
       currentEngine: "",
       createdAt: null,
       finishedAt: null,
@@ -97,6 +98,8 @@ export const GET = route("crawl/status", async (request: Request) => {
     else issues.set(key, { engine: f.engine, kind: f.kind, count: 1, example: String(f.message || "").slice(0, 200), remedy: engineRemedy(f.engine, f.kind) });
   }
 
+  // Which question is being asked, and why an engine failed, is for people who see the engines
+  const details = can(currentActor()!, "view.engines");
   return NextResponse.json({
     batchId: batch.id,
     brandId: batch.brand_id,
@@ -104,12 +107,12 @@ export const GET = route("crawl/status", async (request: Request) => {
     sampleSize: batch.sample_size,
     completedRuns,
     failedRuns,
-    issues: [...issues.values()].sort((a, b) => b.count - a.count),
+    issues: details ? [...issues.values()].sort((a, b) => b.count - a.count) : [],
     totalRuns,
     percent,
-    currentPrompt: batch.current_prompt || (running ? "Processing prompts..." : ""),
+    currentPrompt: (details && batch.current_prompt) || (running ? "Asking the questions…" : ""),
     // A finished batch has no current engine, even if the last one is still stored
-    currentEngine: running ? batch.current_engine || "" : "",
+    currentEngine: running && details ? batch.current_engine || "" : "",
     createdAt: batch.created_at,
     finishedAt: batch.finished_at,
   });

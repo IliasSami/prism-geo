@@ -13,7 +13,7 @@ interface ConnectorInfo {
 }
 
 const TOOLS: Array<[string, string]> = [
-  ["get_workspace_overview", "Brand profile, competitors, prompts, engine setup, recent audits"],
+  ["get_workspace_overview", "Brand profile, competitors, questions, engine setup, recent audits"],
   ["get_visibility_report", "Mention and citation rates per engine and company, top cited sites"],
   ["list_runs / get_run", "The stored answers with their citations, mentions and matched passages"],
   ["start_crawl / get_crawl_status", "Run a new audit and follow its progress and failures"],

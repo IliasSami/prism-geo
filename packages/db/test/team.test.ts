@@ -1,3 +1,4 @@
+import { execFile } from "node:child_process";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -46,4 +47,25 @@ test("a team file from a newer version is refused, not changed", () => {
   db.exec("PRAGMA user_version = 99");
   db.close();
   assert.throws(() => team.openTeamDatabase(file), /newer PrismGEO/);
+});
+
+test("a team file from the first version gets the newer tables and keeps its people", () => {
+  const file = path.join(tmp, "first.db");
+  const db = new DatabaseSync(file);
+  db.exec("CREATE TABLE members (id TEXT PRIMARY KEY, email TEXT NOT NULL UNIQUE, name TEXT NOT NULL, role TEXT NOT NULL, brand_ids_json TEXT, active INTEGER NOT NULL DEFAULT 1, created_at TEXT NOT NULL, last_seen_at TEXT); INSERT INTO members (id, email, name, role, created_at) VALUES ('m1', 'bo@example.com', 'Bo', 'viewer', 'x'); PRAGMA user_version = 1");
+  db.close();
+  const opened = team.openTeamDatabase(file);
+  assert.equal((opened.prepare("SELECT COUNT(*) AS n FROM requests").get() as { n: number }).n, 0);
+  assert.equal((opened.prepare("SELECT COUNT(*) AS n FROM members").get() as { n: number }).n, 1);
+  opened.close();
+});
+
+test("several processes can create the team file at the same moment", async () => {
+  const file = path.join(tmp, "race", "team.db");
+  fs.mkdirSync(path.dirname(file));
+  const code = `import(${JSON.stringify(new URL("../src/team.ts", import.meta.url).href)}).then((t) => t.openTeamDatabase(${JSON.stringify(file)}).close()).catch((e) => { console.error(e.message); process.exit(1); })`;
+  const runs = await Promise.all(
+    Array.from({ length: 6 }, () => new Promise<string>((done) => execFile(process.execPath, [...process.execArgv.filter((a) => !a.startsWith("--test")), "-e", code], (err, _out, stderr) => done(err ? stderr || err.message : ""))))
+  );
+  assert.deepEqual(runs, Array(6).fill(""));
 });

@@ -184,7 +184,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     // SQL cannot be limited to some clients, so people limited to some do not get it
     if (access?.brandIds && needs === "data.export") return;
     const run =
-      config.annotations?.readOnlyHint || !options.onChange
+      (config.annotations?.readOnlyHint && needs !== "data.export") || !options.onChange
         ? handler
         : async (...args: unknown[]) => {
             const asked = (args[0] as { brand_id?: string } | undefined)?.brand_id;
@@ -233,7 +233,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
             }
           : {}),
         recentBatches: all(
-          "SELECT id, status, sample_size, total_runs, completed_runs, failed_runs, current_prompt AS summary, created_at, finished_at FROM crawl_batches WHERE brand_id = ? ORDER BY created_at DESC LIMIT 5",
+          `SELECT id, status, sample_size, total_runs, completed_runs, failed_runs,${!access || access.can("view.engines") ? " current_prompt AS summary," : ""} created_at, finished_at FROM crawl_batches WHERE brand_id = ? ORDER BY created_at DESC LIMIT 5`,
           brand.id
         ),
       });

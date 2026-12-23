@@ -38,7 +38,7 @@ export const navigationGroups: Array<{ title: string; items: Array<{ label: stri
   {
     title: "Setup",
     items: [
-      { label: "Prompts", href: "/prompts", icon: ListChecks, needs: "view.insights" },
+      { label: "Questions", href: "/prompts", icon: ListChecks, needs: "view.insights" },
       { label: "Engines", href: "/engines", icon: Cpu, needs: "view.engines" },
       { label: "Settings", href: "/settings", icon: Settings, needs: "settings.manage" },
       { label: "People", href: "/team", icon: UserCog, needs: "team.manage" },
@@ -123,9 +123,15 @@ function NavLinks({ pathname, onNavigate, hasClient }: { pathname: string; onNav
   );
 }
 
+/** The team starts at Today; someone working alone starts at the results. */
+const useHome = () => {
+  const viewer = useViewer();
+  return viewer?.team && viewer.permissions.includes("collab") ? "/today" : "/";
+};
+
 function Logo() {
   return (
-    <Link href="/" className="flex min-h-9 items-center gap-2 rounded-lg text-zinc-900" aria-label="PrismGEO home">
+    <Link href={useHome()} className="flex min-h-9 items-center gap-2 rounded-lg text-zinc-900" aria-label="PrismGEO home">
       <LogoMark className="h-7 w-7" />
       <span className="text-md font-semibold tracking-tight">
         Prism<span className="text-zinc-500">GEO</span>
@@ -148,6 +154,7 @@ export function Navigation({
 }) {
   const pathname = usePathname();
   const viewer = useViewer();
+  const home = useHome();
   const [mobileOpen, setMobileOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -231,7 +238,7 @@ export function Navigation({
           >
             <Menu className="h-5 w-5" aria-hidden />
           </button>
-          <Link href="/" className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-zinc-900" aria-label="PrismGEO home">
+          <Link href={home} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-zinc-900" aria-label="PrismGEO home">
             <LogoMark className="h-6 w-6" />
           </Link>
           {brandName ? (

@@ -645,9 +645,17 @@ export class CrawlerOrchestrator {
         // byok: API whenever a key exists. hybrid: browser first, API when the browser fails.
         // A browser outside the search location is never used when only that location counts
         let viaApi = (mode === "byok" || (mode === "hybrid" && keysFirst.has(engine)) || engine === "google_ai_mode" || !plans.get(engine)!.browser || plans.get(engine)!.preferApi === true) && apiAllowed(engine);
+        const waitUnlessStopped = async (ms: number) => {
+          for (const until = Date.now() + ms; !stopRequests.has(batchId); ) {
+            const left = until - Date.now();
+            if (left <= 0) return;
+            await new Promise((r) => setTimeout(r, Math.min(left, 2_000)));
+          }
+        };
         const pause = () => {
           const [min, max] = pacingFor(engine, viaApi);
-          return new Promise((r) => setTimeout(r, (min + Math.random() * (max - min)) * pacingFactor * pacingScale));
+          // Looks for a stop request meanwhile: these pauses last minutes
+          return waitUnlessStopped((min + Math.random() * (max - min)) * pacingFactor * pacingScale);
         };
         let skipped = 0;
         /** Waits out a cool-down; gives up as soon as no engine is still working (only cooling ones remain). */
@@ -656,7 +664,7 @@ export class CrawlerOrchestrator {
           enginesCooling++;
           try {
             while (Date.now() < until) {
-              if (enginesWorking - enginesCooling <= 0) return false;
+              if (enginesWorking - enginesCooling <= 0 || stopRequests.has(batchId)) return false;
               await new Promise((r) => setTimeout(r, 15_000));
             }
             return true;
@@ -699,7 +707,7 @@ export class CrawlerOrchestrator {
               setPendingPrompts(requestId, left);
               return left;
             };
-            if (await waitForPerson(requestId, waitForPersonMs, { windowOpen: () => checkWindowState(engine).open })) {
+            if (await waitForPerson(requestId, waitForPersonMs, { windowOpen: () => checkWindowState(engine).open, stopped: () => stopRequests.has(batchId) })) {
               const left = keepOthers();
               setActionStatus(requestId, left.length ? "ready" : "resolved", "Completed during the audit");
               clearBrowserCooldown(engine);
@@ -708,6 +716,11 @@ export class CrawlerOrchestrator {
               firstQuery = true;
               justCleared = kind;
               return true;
+            }
+            // The audit was stopped, which says nothing about the engine
+            if (stopRequests.has(batchId)) {
+              stopped = { kind: "stopped", message: "Not run: the audit was stopped" };
+              return false;
             }
             // Nobody came, but a key can answer (hybrid): the questions go through the API instead
             if (keyUsable()) {
@@ -812,6 +825,12 @@ export class CrawlerOrchestrator {
           }
           if (!firstQuery) await pause();
           firstQuery = false;
+          if (stopRequests.has(batchId)) {
+            stopped = { kind: "stopped", message: "Not run: the audit was stopped" };
+            skipped++;
+            await recordFailure({ engine, promptId: prompt.id, kind: "stopped", message: stopped.message }, { quiet: true });
+            return;
+          }
 
           const runId = `run-${Date.now()}-${crypto.randomBytes(4).toString("hex")}`;
           updateBatch(batchId, { currentPrompt: prompt.queryText.slice(0, 80), currentEngine: engine });

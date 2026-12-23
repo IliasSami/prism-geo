@@ -2,10 +2,11 @@ import { ENGINE_IDS, ENGINES } from "@prismgeo/core";
 import { getRawDb, getSettings, setSettings, nowIso } from "@prismgeo/db";
 import { CrawlerOrchestrator, BatchRunningError, closeStaleBatches, type EngineName } from "./crawler-orchestrator";
 import { rollingAuditRunning, unansweredPromptIdsByEngine } from "./scheduler";
+import { teamAuditActive } from "./team-queue";
 import { getCalibration } from "./calibrate";
 import { openActionFor } from "./action-requests";
 import { browserCoolingDown } from "../engines/block-memory";
-import { budgetExhausted, budgetLeftToday, enginePolicy } from "../engines/budgets";
+import { budgetExhausted, budgetLeftToday } from "../engines/budgets";
 import { isProfileConnected } from "../engines/profiles";
 import { apiRouteFor, apiRoutesFor, type ApiKeys } from "../engines/api-engines";
 import { paidAnswersLeftToday, paidRouteEmpty } from "../engines/cost-ladder";
@@ -91,8 +92,8 @@ export function engineRoom(engine: EngineName, brandId: string, now = Date.now()
   return { room, waiting };
 }
 
-/** engineRoom; `browserUsed` is set when the room is the free browser's budget: questions sent in the last 24 hours. */
-export function engineRoomVia(engine: EngineName, brandId: string, now = Date.now()): { room: number; waiting: string | null; browserUsed?: number } {
+/** engineRoom; `browser` is true when the room is the free browser's daily budget, not a key's allowance. */
+export function engineRoomVia(engine: EngineName, brandId: string, now = Date.now()): { room: number; waiting: string | null; browser?: boolean } {
   const settings = getSettings<{ mode?: string; keysFirst?: string[]; browserOnly?: string[] }>("engine_settings", {});
   const hybrid = settings.mode !== "byok" && settings.mode !== "stealth";
   const keysFirst = hybrid && Array.isArray(settings.keysFirst) && settings.keysFirst.includes(engine);
@@ -141,7 +142,7 @@ export function engineRoomVia(engine: EngineName, brandId: string, now = Date.no
   if (day?.window === "day") return route ? keyRoom() : { room: 0, waiting: `${label} reached its safe daily limit; continues tomorrow` };
   // The hourly cap is handled inside the audit (it waits); what is left of the day decides the slice
   const left = budgetLeftToday(engine, signedIn, now);
-  return { room: Number.isFinite(left) ? left : PAID_SLICE, waiting: null, ...(Number.isFinite(left) ? { browserUsed: enginePolicy(engine, signedIn).perDay - left } : {}) };
+  return { room: Number.isFinite(left) ? left : PAID_SLICE, waiting: null, ...(Number.isFinite(left) && { browser: true }) };
 }
 
 /** Turns the autopilot on or off; its status says so at once (the next step follows within minutes). */
@@ -156,6 +157,8 @@ export function setAutopilotEnabled(enabled: boolean): AutopilotState {
 }
 
 let busy = false;
+/** True while a step is starting or running; its audit is only in the database a little later. */
+export const autopilotBusy = () => busy;
 let lastCheck = 0;
 
 /** One autopilot step: starts the next audit slice when one can run. Called by the scheduler every minute. */
@@ -173,7 +176,7 @@ export async function runAutopilot(now = Date.now()): Promise<void> {
   // or it would hold the autopilot until something else happened to close it
   closeStaleBatches();
   if ((db.prepare("SELECT COUNT(*) AS n FROM crawl_batches WHERE status = 'running'").get() as { n: number }).n > 0) return;
-  if (rollingAuditRunning() || getCalibration()?.status === "running") return;
+  if (rollingAuditRunning() || teamAuditActive() || getCalibration()?.status === "running") return;
 
   busy = true;
   try {

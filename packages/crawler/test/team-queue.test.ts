@@ -9,8 +9,8 @@ import type { CrawlBatchOptions } from "../src/queue/crawler-orchestrator";
 process.env.PRISMGEO_DB_PATH = path.join(fs.mkdtempSync(path.join(os.tmpdir(), "prismgeo-teamqueue-")), "data", "test.db");
 process.env.PRISMGEO_LOG_FILE = "off";
 const { getRawDb, setSettings, createRequest, getRequest, listRequests, moveRequest, getTeamDb } = await import("@prismgeo/db");
-const { runTeamQueue, dropAnswered, dropRequested, spareRoom } = await import("../src/queue/team-queue");
-const { dailyAuditState, dailyAuditNeed } = await import("../src/queue/scheduler");
+const { runTeamQueue, yieldTeamAudit, dropAnswered, dropRequested, spareRoom } = await import("../src/queue/team-queue");
+const { dailyAuditState, dailyAuditNeed, runScheduledAuditsIfDue } = await import("../src/queue/scheduler");
 
 const sqlite = getRawDb();
 sqlite.prepare("INSERT INTO brands (id, slug, name, domain, aliases_json) VALUES ('b1', 'northwind', 'Northwind', 'northwind.example', '[]')").run();
@@ -138,7 +138,13 @@ test("the next daily audit's share of the free budget is kept back", () => {
   assert.equal(dailyAuditNeed(), 30);
   // Logged-out Gemini: 50 a day. Nothing asked yet: 30 for the daily audit, 10 in reserve
   assert.equal(spareRoom("gemini", "b1", noon).room, 10);
-  for (const id of ids.slice(0, 30)) answer("gemini", id, noon - 3_600_000);
+  // What the team asked does not count as the daily audit's share: it cannot use it up bit by bit
+  for (const id of ids.slice(0, 10)) answer("gemini", id, noon - 3_600_000);
+  assert.equal(spareRoom("gemini", "b1", noon).room, 0);
+  sqlite.exec("DELETE FROM prompt_runs");
+  sqlite.prepare("INSERT INTO crawl_batches (id, brand_id, status, created_at, finished_at) VALUES ('daily', 'b1', 'completed', ?, ?)").run(new Date(noon).toISOString(), new Date(noon).toISOString());
+  setSettings("schedule_state", { lastRunDate: "2026-11-02", batches: [{ id: "daily", at: new Date(noon - 3_600_000).toISOString() }] });
+  for (const id of ids.slice(0, 30)) answer("gemini", id, noon - 3_600_000, "daily");
   assert.equal(spareRoom("gemini", "b1", noon).room, 10, "the daily audit's own questions are already counted");
   for (const id of ids.slice(30)) answer("gemini", id, noon - 3_600_000);
   const none = spareRoom("gemini", "b1", noon);
@@ -178,4 +184,106 @@ test("two requests never hold the same question for the same engine", () => {
   assert.deepEqual(dropAnswered("b1", plan, null), { plan: { chatgpt: ["p1"] }, dropped: 1 });
   sqlite.prepare("UPDATE prompts SET active = 1 WHERE id = 'p3'").run();
   assert.equal(listRequests({ brandId: "b1" }).length, 1);
+});
+
+/** A slice that runs until the returned function ends it. */
+function held(kind = "stopped", begin = true) {
+  let end!: () => void;
+  let start!: () => void;
+  const gate = new Promise<void>((r) => (end = r));
+  const begun = new Promise<void>((r) => (start = r));
+  const execute = async (o: CrawlBatchOptions) => {
+    if (!begin) await begun;
+    const id = await fake(() => false, kind)(o);
+    await gate;
+    return id;
+  };
+  return { execute, end, start };
+}
+
+test("an allowance of keys is kept for the daily audit until it has run that day (UTC)", () => {
+  setSettings("engine_settings", { mode: "byok", ...Object.fromEntries(["chatgpt", "perplexity", "gemini", "copilot", "google_aio"].map((e) => [e, false])) });
+  setSettings("byok_api_keys", { dataforseo: "a:b" });
+  setSettings("crawler_settings", { scheduleEnabled: true, scheduleHour: 9, scheduleTimeZone: "UTC", schedulePromptsPerDay: 15, paidDailyLimitUsd: 100 });
+  const before = spareRoom("google_ai_mode", "b1", noon).room;
+  setSettings("schedule_state", { lastRunDate: "2026-11-02", batches: [{ id: "daily", at: "2026-11-02T09:00:00.000Z" }] });
+  const after = spareRoom("google_ai_mode", "b1", noon).room;
+  assert.ok(after > 0);
+  assert.equal(after - before, 15);
+  // The next UTC day has a new allowance, which the daily audit has not used yet
+  assert.equal(spareRoom("google_ai_mode", "b1", noon + 13 * 3_600_000).room, before);
+  setSettings("byok_api_keys", {});
+});
+
+test("the team's audit makes way an hour before the daily one, and goes on afterwards", async () => {
+  setSettings("crawler_settings", { scheduleEnabled: true, scheduleHour: 13, scheduleTimeZone: "UTC", schedulePromptsPerDay: 1 });
+  const r = ask({ gemini: ["p1", "p2"] });
+  const slice = held();
+  const running = runTeamQueue(noon - 3_600_000, slice.execute);
+  await new Promise((r) => setTimeout(r, 5));
+  assert.equal(audit(r.id).status, "running");
+  await runTeamQueue(noon - 1_800_000);
+  assert.equal((audit(r.id).payload as { yielded?: boolean }).yielded, undefined);
+  await runTeamQueue(noon + 60_000);
+  assert.equal((audit(r.id).payload as { yielded?: boolean }).yielded, true);
+  // Even when it is still not finished at the hour, the daily audit does not start next to it
+  const batches = () => (sqlite.prepare("SELECT COUNT(*) AS n FROM crawl_batches").get() as { n: number }).n;
+  const had = batches();
+  await runScheduledAuditsIfDue(new Date(noon + 3_660_000));
+  assert.equal(batches(), had);
+  slice.end();
+  await running;
+  assert.deepEqual([audit(r.id).status, audit(r.id).payload.plan], ["queued", { gemini: ["p1", "p2"] }]);
+});
+
+test("follow-ups of any client go before the team's audits", async () => {
+  setSettings("crawler_settings", { scheduleEnabled: true, scheduleHour: 9, scheduleTimeZone: "UTC", schedulePromptsPerDay: 1 });
+  const state = (minutes: number) => setSettings("schedule_state", { lastRunDate: "2026-11-02", followUps: { b2: { date: "2026-11-02", engines: ["chatgpt"], next: new Date(noon + minutes * 60_000).toISOString(), count: 0 } } });
+  ask({ gemini: ["p1"], chatgpt: ["p1"] });
+  state(30);
+  await runTeamQueue(noon, fake(() => true));
+  assert.equal(calls.length, 0);
+  state(90);
+  await runTeamQueue(noon, fake(() => true));
+  assert.deepEqual(calls[0].promptIdsByEngine, { gemini: ["p1"] }, "ChatGPT is kept for the other client's follow-up");
+});
+
+test("stopped for the daily audit, then restarted: the request goes on", async () => {
+  const r = ask({ gemini: ["p1"] });
+  sqlite.prepare("INSERT INTO crawl_batches (id, brand_id, status, created_at, finished_at, errors_json) VALUES ('cut2', 'b1', 'failed', ?, ?, ?)").run(new Date(noon).toISOString(), new Date(noon).toISOString(), JSON.stringify([{ engine: "gemini", promptId: "p1", kind: "stopped", message: "x" }]));
+  moveRequest(r.id, ["queued"], { status: "running", batchId: "cut2", payload: { ...(getRequest(r.id)!.payload as object), yielded: true } as never });
+  await runTeamQueue(noon, fake(() => true));
+  assert.equal(audit(r.id).status, "queued");
+});
+
+test("cancelled while it was starting: the audit is asked to stop", async () => {
+  const { CrawlerOrchestrator } = await import("../src/queue/crawler-orchestrator");
+  const real = CrawlerOrchestrator.requestStop;
+  const stopped: string[] = [];
+  CrawlerOrchestrator.requestStop = (id: string) => (stopped.push(id), true);
+  try {
+    const r = ask({ gemini: ["p1"] });
+    const slice = held("stopped", false);
+    const running = runTeamQueue(noon, slice.execute);
+    moveRequest(r.id, ["running"], { status: "cancelled" });
+    slice.start();
+    slice.end();
+    await running;
+    assert.equal(stopped.length, 1);
+    assert.equal(audit(r.id).status, "cancelled");
+    assert.equal(yieldTeamAudit(), false);
+  } finally {
+    CrawlerOrchestrator.requestStop = real;
+  }
+});
+
+test("a request that keeps getting answers is not given up; questions held for a person stay in it", async () => {
+  const r = ask({ gemini: ["p1", "p2", "p3"] });
+  const day = 86_400_000;
+  await runTeamQueue(noon + 6 * day, fake((_, id) => id === "p1", "waiting_for_person", noon + 6 * day));
+  assert.deepEqual(audit(r.id).payload.plan, { gemini: ["p2", "p3"] });
+  await runTeamQueue(noon + 10 * day, fake((_, id) => id === "p2", "waiting_for_person", noon + 10 * day));
+  assert.equal(audit(r.id).status, "queued");
+  await runTeamQueue(noon + 18 * day, fake(() => true));
+  assert.equal(audit(r.id).status, "failed");
 });

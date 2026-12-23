@@ -48,7 +48,7 @@ export function auditState(brand: BrandRecord, now = Date.now()) {
     lastFinished: last?.at ?? null,
     daily: dailyAuditState(new Date(now)),
     active,
-    fresh: ENGINE_IDS.filter((e) => !off.has(e) && rows.some((r) => r.engine === e)).map((engine) => ({ engine, n: Number(rows.find((r) => r.engine === engine)!.n) })),
+    fresh: ENGINE_IDS.filter((e) => !off.has(e)).map((engine) => ({ engine, n: Number(rows.find((r) => r.engine === engine)?.n ?? 0) })),
     queue,
   };
 }

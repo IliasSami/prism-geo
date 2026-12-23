@@ -42,6 +42,8 @@ export function requestAudit(actor: Actor, brand: BrandRecord, input: Pick<Crawl
   const payload: AuditPayload = { plan, total: planSize(plan), answered: 0, repeat: Boolean(input.repeat) };
   const approved = can(actor, "crawl.run");
   noteDetail(`Audit: ${payload.total} questions`);
+  const full = tooMany(actor, brand.id);
+  if (full) return full;
   const request = createRequest({ brandId: brand.id, kind: "audit", payload, reason: input.reason, createdBy: actor.email, createdName: actor.name, approved });
   return { ok: true, body: { success: true, queued: approved, merged: false, request, leftOut } };
 }
@@ -51,7 +53,7 @@ const norm = (q: string) => q.trim().replace(/\s+/g, " ").toLowerCase();
 /** Suggested questions, without those already tracked or already suggested. */
 export function suggestQuestions(actor: Actor, brand: BrandRecord, prompts: string[], intent: string | undefined, reason?: string): RequestResult {
   const tracked = new Set(trackedQuestions(brand.id).map(norm));
-  const open = listRequests({ brandId: brand.id, kind: "questions", statuses: ["open"] }) as TeamRequest<QuestionsPayload>[];
+  const open = listRequests({ brandId: brand.id, kind: "questions", statuses: ["open"], limit: 1000 }) as TeamRequest<QuestionsPayload>[];
   const seen = new Set<string>();
   let already = 0;
   let requested = 0;
@@ -71,6 +73,8 @@ export function suggestQuestions(actor: Actor, brand: BrandRecord, prompts: stri
     if (!earlier) return { ok: false, status: 409, error: prompts.length === 1 ? "That question is already tracked." : "All of these questions are already tracked." };
     return { ok: true, body: { success: true, queued: false, merged: true, request: supportRequest(earlier.id, actor.name)!, leftOut } };
   }
+  const full = tooMany(actor, brand.id);
+  if (full) return full;
   const request = createRequest({ brandId: brand.id, kind: "questions", payload: { prompts: fresh, intent }, reason, createdBy: actor.email, createdName: actor.name });
   return { ok: true, body: { success: true, queued: false, merged: false, request, leftOut } };
 }
@@ -80,10 +84,19 @@ export function suggestCompetitor(actor: Actor, brand: BrandRecord, c: Competito
   if (problem) return { ok: false, ...problem };
   noteDetail(`Competitor: ${c.name}`);
   const leftOut = { answered: 0, requested: 0 };
-  const same = (listRequests({ brandId: brand.id, kind: "competitor", statuses: ["open"] }) as TeamRequest<CompetitorPayload>[]).find((r) => r.payload.domain === c.domain);
+  const same = (listRequests({ brandId: brand.id, kind: "competitor", statuses: ["open"], limit: 1000 }) as TeamRequest<CompetitorPayload>[]).find((r) => r.payload.domain === c.domain);
   if (same) return { ok: true, body: { success: true, queued: false, merged: true, request: supportRequest(same.id, actor.name)!, leftOut } };
+  const full = tooMany(actor, brand.id);
+  if (full) return full;
   const request = createRequest({ brandId: brand.id, kind: "competitor", payload: c, reason, createdBy: actor.email, createdName: actor.name });
   return { ok: true, body: { success: true, queued: false, merged: false, request, leftOut } };
+}
+
+/** Open requests one person can have per client: enough for real work, and the list stays readable. */
+const MAX_OPEN = 30;
+function tooMany(actor: Actor, brandId: string): RequestResult | null {
+  const open = listRequests({ brandId, statuses: ["open"], limit: 1000 }).filter((r) => r.createdBy === actor.email).length;
+  return open >= MAX_OPEN ? { ok: false, status: 429, error: `You have ${open} open requests. Wait until some are decided, or cancel one.` } : null;
 }
 
 /** Audits need someone who may run them; the rest someone who may change what is tracked. */

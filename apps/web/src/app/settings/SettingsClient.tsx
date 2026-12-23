@@ -460,7 +460,7 @@ function Settings({ hasTeamData }: { hasTeamData: boolean }) {
             <Card>
               <CardHeader
                 title="Clients"
-                description="Each client has its own prompts, competitors and results."
+                description="Each client has its own questions, competitors and results."
                 actions={
                   <LinkButton href="/setup" size="sm">
                     <Plus className="h-4 w-4" aria-hidden />

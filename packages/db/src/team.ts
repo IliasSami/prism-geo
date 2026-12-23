@@ -10,7 +10,7 @@ import { ensurePrivateDir, getDbPath, nowIso, restrictFile } from "./client";
  * previous build can always be put back. The SQL tool and exports only read the main database,
  * so they never reach it.
  */
-const TEAM_SCHEMA_VERSION = 1;
+const TEAM_SCHEMA_VERSION = 2;
 
 export interface TeamMember {
   id: string;
@@ -44,14 +44,24 @@ export function getTeamDbPath(): string {
 export function openTeamDatabase(file: string): DatabaseSync {
   ensurePrivateDir(path.dirname(file));
   const db = new DatabaseSync(file);
-  db.exec("PRAGMA journal_mode = WAL; PRAGMA synchronous = NORMAL; PRAGMA busy_timeout = 5000;");
+  db.exec("PRAGMA busy_timeout = 5000; PRAGMA synchronous = NORMAL;");
+  // Switching a new file to WAL does not wait for another process that is doing the same
+  for (let tries = 0; ; tries++) {
+    try {
+      db.exec("PRAGMA journal_mode = WAL;");
+      break;
+    } catch (err) {
+      if (tries >= 40) throw err;
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 50);
+    }
+  }
   const version = () => Number((db.prepare("PRAGMA user_version").get() as { user_version: number }).user_version);
   if (version() > TEAM_SCHEMA_VERSION) {
     const found = version();
     db.close();
     throw new Error(`team.db was written by a newer PrismGEO (schema v${found}; this build knows v${TEAM_SCHEMA_VERSION}). Upgrade PrismGEO before opening it.`);
   }
-  if (version() < 1) {
+  if (version() < TEAM_SCHEMA_VERSION) {
     db.exec("BEGIN IMMEDIATE");
     try {
       // IF NOT EXISTS: two processes may create the file at the same moment
@@ -133,7 +143,7 @@ export function openTeamDatabase(file: string): DatabaseSync {
           created_name TEXT NOT NULL,
           created_at TEXT NOT NULL
         );
-        PRAGMA user_version = 1;
+        PRAGMA user_version = ${TEAM_SCHEMA_VERSION};
       `);
       db.exec("COMMIT");
     } catch (err) {

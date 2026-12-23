@@ -46,19 +46,19 @@ async function callApi(method: Method, body: unknown) {
  * Tracked prompts: add (one per line), edit, pause/resume and delete, singly or in bulk.
  * Filtering and paging happen in the browser; every change goes through /api/prompts.
  */
-export function PromptsClient({ prompts, addOnly = false, brandId, discussions = {} }: { prompts: PromptItem[]; addOnly?: boolean; brandId?: string; discussions?: Record<string, number> }) {
+export function PromptsClient({ prompts, addOnly = false, brandId, discussions = {}, search = "" }: { prompts: PromptItem[]; addOnly?: boolean; brandId?: string; discussions?: Record<string, number>; search?: string }) {
   // Every write names the client this page shows, so another tab switching clients can't redirect it
   const call = (method: Method, body: object) => callApi(method, brandId ? { ...body, brandId } : body);
   const router = useRouter();
   const mayEdit = useCan("tracking.manage");
-  const [searchQuery, setSearchQuery] = useState("");
+  const [searchQuery, setSearchQuery] = useState(search);
   const [intent, setIntent] = useState("all");
   const [persona, setPersona] = useState("all");
   const [status, setStatus] = useState<"all" | "active" | "paused">("all");
   const [page, setPage] = useState(1);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
-  const [editing, setEditing] = useState<{ id: string; queryText: string; intentType: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; queryText: string; intentType: string; before: { queryText: string; intentType: string } } | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [progress, setProgress] = useState<{ done: number; total: number; label: string } | null>(null);
 
@@ -120,26 +120,27 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
       const data = await call("POST", { prompts: newLines, intent: newIntent, persona: newPersona });
       setNewPrompts("");
       setAdding(false);
-      return `Added ${data.added} prompt${data.added === 1 ? "" : "s"}${data.skipped ? ` · ${data.skipped} already tracked` : ""}`;
+      return `Added ${data.added} question${data.added === 1 ? "" : "s"}${data.skipped ? ` · ${data.skipped} already tracked` : ""}`;
     });
 
   const saveEdit = () =>
     editing &&
     run(editing.id, async () => {
-      const before = prompts.find((p) => p.id === editing.id);
-      await call("PATCH", { ...editing, ...(before && { expected: { queryText: before.queryText, intentType: before.intentType } }) });
+      // What it was when editing began; the page may have been refreshed since
+      const { before, ...change } = editing;
+      await call("PATCH", { ...change, expected: before });
       setEditing(null);
-      return "Prompt updated";
+      return "Question updated";
     });
 
   const remove = (p: PromptItem) => {
     const warn = p.runCount > 0 ? ` and its ${p.runCount} captured answer${p.runCount === 1 ? "" : "s"}` : "";
-    if (!confirm(`Delete this prompt${warn}? This cannot be undone.`)) return;
+    if (!confirm(`Delete this question${warn}? This cannot be undone.`)) return;
     run(p.id, async () => {
       await call("DELETE", { id: p.id });
       selected.delete(p.id);
       setSelected(new Set(selected));
-      return "Prompt deleted";
+      return "Question deleted";
     });
   };
 
@@ -149,7 +150,7 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
     if (ids.length === 0) return;
     if (kind === "delete") {
       const answers = prompts.filter((p) => selected.has(p.id)).reduce((s, p) => s + p.runCount, 0);
-      if (!confirm(`Delete ${ids.length} prompt${ids.length === 1 ? "" : "s"}${answers ? ` and ${answers} captured answers` : ""}? This cannot be undone.`)) return;
+      if (!confirm(`Delete ${ids.length} question${ids.length === 1 ? "" : "s"}${answers ? ` and ${answers} captured answers` : ""}? This cannot be undone.`)) return;
     }
     const label = kind === "delete" ? "Deleting" : kind === "pause" ? "Pausing" : "Resuming";
     run("bulk", async () => {
@@ -173,7 +174,7 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
       setSelected(new Set());
       const verb = kind === "delete" ? "Deleted" : kind === "pause" ? "Paused" : "Resumed";
       if (failed) throw new Error(`${verb} ${ids.length - failed} of ${ids.length}; ${failed} failed: ${firstError}`);
-      return `${verb} ${ids.length} prompt${ids.length === 1 ? "" : "s"}`;
+      return `${verb} ${ids.length} question${ids.length === 1 ? "" : "s"}`;
     });
   };
 
@@ -192,10 +193,10 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
     <Card className="animate-scale-in p-4 text-left">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <h2 className="text-md font-semibold text-zinc-900">Add prompts</h2>
+          <h2 className="text-md font-semibold text-zinc-900">Add questions</h2>
           <p className="mt-0.5 text-sm text-zinc-500">One question per line, written the way a buyer would ask an AI assistant.</p>
         </div>
-        <IconButton aria-label="Close add prompts" onClick={() => setAdding(false)}>
+        <IconButton aria-label="Close add questions" onClick={() => setAdding(false)}>
           <X className="h-4 w-4" />
         </IconButton>
       </div>
@@ -204,7 +205,7 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
         value={newPrompts}
         onChange={(e) => setNewPrompts(e.target.value)}
         rows={4}
-        aria-label="New prompts, one per line"
+        aria-label="New questions, one per line"
         aria-invalid={Boolean(lengthProblem)}
         aria-describedby="new-prompts-hint"
         placeholder={"what's the best way to recover abandoned checkouts without discounts?\nwhich tools call customers who abandon their cart?"}
@@ -235,7 +236,7 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
         </datalist>
         <Button variant="primary" onClick={addPrompts} disabled={busy !== null || newLines.length === 0 || Boolean(lengthProblem)}>
           <Plus className="h-4 w-4" />
-          {busy === "add" ? "Adding…" : newLines.length > 1 ? `Add ${newLines.length} prompts` : "Add prompt"}
+          {busy === "add" ? "Adding…" : newLines.length > 1 ? `Add ${newLines.length} questions` : "Add question"}
         </Button>
       </div>
       <p className="mt-2 text-xs text-zinc-500">
@@ -245,7 +246,7 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
     </Card>
   ) : (
     <Button variant="primary" onClick={() => setAdding(true)}>
-      <Plus className="h-4 w-4" /> Add prompts
+      <Plus className="h-4 w-4" /> Add questions
     </Button>
   );
 
@@ -260,7 +261,7 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
   const editActions = (p: PromptItem) =>
     !mayEdit ? null : editing?.id === p.id ? (
       <>
-        <IconButton aria-label="Save prompt" tone="success" onClick={saveEdit} disabled={busy !== null || editing.queryText.trim().length < LIMITS.promptMin}>
+        <IconButton aria-label="Save question" tone="success" onClick={saveEdit} disabled={busy !== null || editing.queryText.trim().length < LIMITS.promptMin}>
           <Check className="h-4 w-4" />
         </IconButton>
         <IconButton aria-label="Cancel editing" onClick={() => setEditing(null)}>
@@ -270,20 +271,20 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
     ) : (
       <>
         <IconButton
-          aria-label="Edit prompt"
+          aria-label="Edit question"
           disabled={busy !== null}
-          onClick={() => setEditing({ id: p.id, queryText: p.queryText, intentType: p.intentType })}
+          onClick={() => setEditing({ id: p.id, queryText: p.queryText, intentType: p.intentType, before: { queryText: p.queryText, intentType: p.intentType } })}
         >
           <Pencil className="h-4 w-4" />
         </IconButton>
         <IconButton
-          aria-label={p.active ? "Pause prompt" : "Resume prompt"}
+          aria-label={p.active ? "Pause question" : "Resume question"}
           disabled={busy !== null}
-          onClick={() => run(p.id, async () => (await call("PATCH", { id: p.id, active: !p.active, expected: { active: p.active } }), p.active ? "Prompt paused" : "Prompt resumed"))}
+          onClick={() => run(p.id, async () => (await call("PATCH", { id: p.id, active: !p.active, expected: { active: p.active } }), p.active ? "Question paused" : "Question resumed"))}
         >
           {p.active ? <PauseCircle className="h-4 w-4" /> : <PlayCircle className="h-4 w-4" />}
         </IconButton>
-        <IconButton aria-label="Delete prompt" tone="danger" disabled={busy !== null} onClick={() => remove(p)}>
+        <IconButton aria-label="Delete question" tone="danger" disabled={busy !== null} onClick={() => remove(p)}>
           <Trash2 className="h-4 w-4" />
         </IconButton>
       </>
@@ -299,13 +300,13 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
           disabled={p.runCount > 0}
           maxLength={LIMITS.promptMax}
           onChange={(e) => setEditing({ ...editing, queryText: e.target.value })}
-          aria-label="Prompt text"
+          aria-label="Question text"
           className={textareaClass}
         />
         {p.runCount > 0 && (
           <p className="flex items-start gap-1.5 text-xs text-zinc-500">
             <Lock className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-            Wording is locked because {p.runCount} answer{p.runCount === 1 ? " was" : "s were"} captured for it. Add a new prompt and pause this one to change it.
+            Wording is locked because {p.runCount} answer{p.runCount === 1 ? " was" : "s were"} captured for it. Add a new question and pause this one to change it.
           </p>
         )}
         <label className="flex items-center gap-2 text-sm text-zinc-700">
@@ -336,7 +337,7 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
   /** Checkbox with a 24px+ hit area (44px on touch screens). */
   const check = (p: PromptItem) => mayEdit && (
     <label className="-m-2 inline-flex cursor-pointer items-center justify-center p-2 tap-target">
-      <input type="checkbox" aria-label={`Select prompt: ${p.queryText}`} checked={selected.has(p.id)} onChange={() => toggle(p.id)} className="h-5 w-5 accent-accent-600" />
+      <input type="checkbox" aria-label={`Select question: ${p.queryText}`} checked={selected.has(p.id)} onChange={() => toggle(p.id)} className="h-5 w-5 accent-accent-600" />
     </label>
   );
 
@@ -345,7 +346,7 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
       {/* Summary + add */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <p className="text-base text-zinc-600 tabular">
-          <span className="font-semibold text-zinc-900">{prompts.length}</span> prompts · {activeCount} active · {prompts.length - activeCount} paused
+          <span className="font-semibold text-zinc-900">{prompts.length}</span> questions · {activeCount} active · {prompts.length - activeCount} paused
         </p>
         {!adding && mayEdit && addPanel}
       </div>
@@ -366,8 +367,8 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
               type="search"
               value={searchQuery}
               onChange={(e) => (setSearchQuery(e.target.value), resetPage())}
-              placeholder="Search prompts"
-              aria-label="Search prompts"
+              placeholder="Search questions"
+              aria-label="Search questions"
               className={cn(inputClass, "pl-9")}
             />
           </div>
@@ -434,7 +435,7 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
 
         {filtered.length === 0 ? (
           <div className="px-6 py-12 text-center">
-            <p className="text-md font-semibold text-zinc-900">No prompts match these filters</p>
+            <p className="text-md font-semibold text-zinc-900">No questions match these filters</p>
             <p className="mt-1 text-base text-zinc-500">Try another search or clear the filters.</p>
           </div>
         ) : (
@@ -446,11 +447,11 @@ export function PromptsClient({ prompts, addOnly = false, brandId, discussions =
                   <th className="w-12 px-4 py-2.5">
                     {mayEdit && (
                       <label className="-m-2 inline-flex cursor-pointer p-2">
-                        <input type="checkbox" aria-label="Select all prompts on this page" checked={allVisibleSelected} onChange={toggleVisible} className="h-5 w-5 accent-accent-600" />
+                        <input type="checkbox" aria-label="Select all questions on this page" checked={allVisibleSelected} onChange={toggleVisible} className="h-5 w-5 accent-accent-600" />
                       </label>
                     )}
                   </th>
-                  <th className="px-2 py-2.5">Prompt</th>
+                  <th className="px-2 py-2.5">Question</th>
                   {(showIntent || showPersona || prompts.some((p) => p.intentType === "direct")) && <th className="w-44 px-4 py-2.5">{showIntent ? "Intent" : ""}</th>}
                   <th className="w-24 px-4 py-2.5 text-right">Answers</th>
                   <th className="w-24 px-4 py-2.5">

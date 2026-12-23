@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { getRawDb, listTasks, teamWorkVersion } from "@prismgeo/db";
 import { addressesOf, can, currentActor } from "../../../lib/team/actor";
@@ -20,15 +21,15 @@ export const GET = route("pulse", async (request: Request) => {
   const actor = currentActor()!;
   const data = getRawDb()
     .prepare(
-      `SELECT (SELECT id || status FROM crawl_batches WHERE brand_id = ? ORDER BY created_at DESC, id LIMIT 1) || '|' ||
-              (SELECT COUNT(*) || ':' || COALESCE(SUM(active), 0) FROM prompts WHERE brand_id = ?) || '|' ||
-              (SELECT COUNT(*) FROM competitors WHERE brand_id = ? AND active = 1) AS v`
+      `SELECT COALESCE((SELECT id || status FROM crawl_batches WHERE brand_id = ? ORDER BY created_at DESC, id LIMIT 1), '') || '|' ||
+              COALESCE((SELECT group_concat(id || active || query_text || intent_type, '|') FROM prompts WHERE brand_id = ?), '') || '|' ||
+              COALESCE((SELECT group_concat(id || active || name || domain, '|') FROM competitors WHERE brand_id = ?), '') AS v`
     )
-    .get(id, id, id) as { v: string | null };
+    .get(id, id, id) as { v: string };
   const collab = can(actor, "collab");
   const mine = addressesOf(actor);
   return NextResponse.json({
-    v: `${data.v ?? ""}${collab ? `|${teamWorkVersion(id)}` : ""}`,
+    v: `${createHash("sha256").update(data.v).digest("base64url").slice(0, 16)}${collab ? `|${teamWorkVersion(id)}` : ""}`,
     decisions: collab ? waitingFor(actor, id) : 0,
     tasks: collab ? listTasks(id).filter((t) => t.status !== "done" && t.ownerEmail && mine.includes(t.ownerEmail) && maySeeTarget(actor, t.target)).length : 0,
   });

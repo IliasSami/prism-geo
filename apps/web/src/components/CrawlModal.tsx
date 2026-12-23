@@ -7,7 +7,7 @@ import Link from "next/link";
 import { Play, X, Check, AlertTriangle, Loader2, Info } from "lucide-react";
 import { Button, Badge, Dot, Field, cn, engineLabel, buttonClass, inputClass, type Tone } from "./ui";
 import { auditOutcome, issueLine, isRealOutcome, type EngineState, type Issue } from "./engine-copy";
-import { useViewer } from "@/components/team/Access";
+import { useCan, useViewer } from "@/components/team/Access";
 import { notRunning } from "./request";
 
 /** Engine status as shown everywhere else (components/insights/engine-state.ts). */
@@ -80,6 +80,7 @@ const AuditContext = createContext<AuditContextValue>({ openAudit: () => {}, ava
 
 /** "Every engine is switched off" with a link to Settings → Engines & access. */
 export function EnginesOffNote({ onNavigate }: { onNavigate?: () => void }) {
+  if (!useCan("settings.manage")) return <span>Every engine is switched off, so an audit has nothing to ask. Ask an admin to switch one on.</span>;
   return (
     <span>
       Every engine is switched off, so an audit has nothing to ask.{" "}
@@ -135,8 +136,9 @@ export function AuditTrigger({ compact = false }: { compact?: boolean }) {
 export function RunAuditButton({ label = "Run an audit", variant = "primary" }: { label?: string; variant?: "primary" | "secondary" }) {
   const { openAudit, available, enginesOff } = useAudit();
   const mode = useAuditMode();
+  const maySet = useCan("settings.manage");
   if (!available || !mode) return null;
-  if (enginesOff)
+  if (enginesOff && maySet)
     return (
       <Link href="/settings?tab=engines" className={buttonClass(variant, "md")}>
         Switch engines on to run an audit
@@ -181,6 +183,8 @@ export function AuditProvider({
   const opener = useRef<HTMLElement | null>(null);
   const mode = useAuditMode();
   const queued = mode !== "now";
+  const maySet = useCan("settings.manage");
+  const titleRef = useRef<HTMLHeadingElement>(null);
   const allowed = mode !== null;
   const [reason, setReason] = useState("");
   const [again, setAgain] = useState(false);
@@ -281,6 +285,7 @@ export function AuditProvider({
         const items = [...dialogRef.current.querySelectorAll<HTMLElement>("button:not([disabled]), [href], input:not([disabled])")].filter((el) => el.offsetParent !== null);
         if (!items.length) return;
         const [firstEl, lastEl] = [items[0], items[items.length - 1]];
+        if (!dialogRef.current.contains(document.activeElement)) return e.preventDefault(), firstEl.focus();
         if (e.shiftKey && document.activeElement === firstEl) (e.preventDefault(), lastEl.focus());
         else if (!e.shiftKey && document.activeElement === lastEl) (e.preventDefault(), firstEl.focus());
       }
@@ -312,6 +317,8 @@ export function AuditProvider({
         const data = await res.json().catch(() => ({}));
         if (!res.ok) return setError(data.error || `The audit could not be sent (error ${res.status}).`);
         setSent(data as QueueAnswer);
+        // The button that was pressed is gone now
+        requestAnimationFrame(() => titleRef.current?.focus());
         setReason("");
         setAgain(false);
         return router.refresh();
@@ -392,7 +399,7 @@ export function AuditProvider({
       >
         <div className="flex items-start justify-between gap-3 border-b border-zinc-100 px-5 py-4">
           <div className="min-w-0">
-            <h2 id="audit-title" className="flex items-start gap-2 text-lg font-semibold text-zinc-900">
+            <h2 id="audit-title" ref={titleRef} tabIndex={-1} className="outline-none flex items-start gap-2 text-lg font-semibold text-zinc-900">
               {outcome && (outcome.tone === "danger" ? <AlertTriangle className="mt-1 h-4 w-4 shrink-0 text-red-600" aria-hidden /> : outcome.tone === "success" ? <Check className="mt-1 h-4 w-4 shrink-0 text-emerald-700" aria-hidden /> : <Info className="mt-1 h-4 w-4 shrink-0 text-amber-700" aria-hidden />)}
               {title}
             </h2>
@@ -515,10 +522,12 @@ export function AuditProvider({
                             </span>
                             {blocked ? (
                               <span id={`engine-reason-${e.engine}`} className="mt-1 block text-xs text-zinc-600">
-                                Can&apos;t be selected: {blocked.text}{" "}
-                                <Link href={blocked.href} onClick={close} className="font-medium text-accent-700 underline-offset-2 hover:underline">
-                                  {blocked.cta}
-                                </Link>
+                                Can&apos;t be selected: {maySet ? blocked.text : "not set up. Ask an admin."}{" "}
+                                {maySet && (
+                                  <Link href={blocked.href} onClick={close} className="font-medium text-accent-700 underline-offset-2 hover:underline">
+                                    {blocked.cta}
+                                  </Link>
+                                )}
                               </span>
                             ) : (
                               e.reason && (
@@ -544,6 +553,7 @@ export function AuditProvider({
                     <input type="checkbox" className="mt-0.5 h-5 w-5 shrink-0 accent-accent-600" checked={again} onChange={(e) => setAgain(e.target.checked)} />
                     <span>Also ask questions that were answered in the last 24 hours (otherwise they are left out)</span>
                   </label>
+                  {again && !reason.trim() && <p className="text-sm text-amber-800">Say why, so others see that it is not a mistake.</p>}
                 </div>
               )}
             </>

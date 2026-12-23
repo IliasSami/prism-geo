@@ -4,8 +4,8 @@
  * the same list serves the server and the browser.
  */
 export const PERMISSIONS = {
-  "view.summary": "Overview, competitors and the summary report",
-  "view.insights": "Gaps, sources and tracked questions",
+  "view.summary": "Overview, competitors, results per question and reports",
+  "view.insights": "Gaps, sources and the full question list",
   "view.answers": "Full AI answers",
   "view.engines": "Engine status",
   "view.spend": "Spending against the limits",
@@ -45,8 +45,8 @@ export const ROLES: Record<Role, { label: string; description: string; permissio
     permissions: ["view.summary", "view.insights", "view.answers", "view.engines", "collab", "tracking.suggest", "crawl.request", "data.export"],
   },
   content: { label: "Content", description: "Gaps, sources and answers to write from", permissions: ["view.summary", "view.insights", "view.answers", "collab", "tracking.suggest"] },
-  viewer: { label: "Viewer", description: "Summary only", permissions: ["view.summary"] },
-  client_guest: { label: "Client guest", description: "Summary of the clients you choose", permissions: ["view.summary"] },
+  viewer: { label: "Viewer", description: "Results and reports only", permissions: ["view.summary"] },
+  client_guest: { label: "Client guest", description: "Results and reports of the clients you choose", permissions: ["view.summary"] },
 };
 
 export function isRole(value: unknown): value is Role {

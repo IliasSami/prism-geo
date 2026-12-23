@@ -2,7 +2,7 @@ import { ENGINE_IDS } from "@prismgeo/core";
 import { getActiveBrand, getRawDb, getSettings, setSettings } from "@prismgeo/db";
 import { runPendingCalibration } from "./calibrate";
 import { runAutopilot } from "./autopilot";
-import { runTeamQueue } from "./team-queue";
+import { runTeamQueue, yieldTeamAudit } from "./team-queue";
 import { CrawlerOrchestrator, BatchRunningError, recoverInterruptedBatches, type EngineName } from "./crawler-orchestrator";
 
 /**
@@ -111,6 +111,8 @@ interface ScheduleState {
   brands?: Record<string, string>;
   /** Brand id -> today's follow-up slices for rate-limited engines. */
   followUps?: Record<string, FollowUp>;
+  /** The audits this schedule started in the last two days: what they asked is told apart from everything else. */
+  batches?: Array<{ id: string; at: string }>;
 }
 
 /**
@@ -142,6 +144,15 @@ function updateState(fn: (s: ScheduleState) => ScheduleState): void {
   setSettings(STATE_KEY, fn(getSettings<ScheduleState>(STATE_KEY, {})));
 }
 
+/** Remembers an audit the schedule started (see scheduledSince). */
+function noteBatch(id: string): void {
+  const keep = new Date(Date.now() - 48 * 3_600_000).toISOString();
+  updateState((s) => ({ ...s, batches: [...(s.batches ?? []).filter((b) => b.at >= keep), { id, at: new Date().toISOString() }] }));
+}
+
+/** Audits the schedule started since `since` (ISO). */
+export const scheduledSince = (since: string): string[] => (getSettings<ScheduleState>(STATE_KEY, {}).batches ?? []).filter((b) => b.at >= since).map((b) => b.id);
+
 let running = false;
 
 /**
@@ -166,6 +177,8 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
     ([, f]) => f.date === local.date && f.count < FOLLOW_UPS_PER_DAY && Date.parse(f.next) <= now.getTime()
   );
   if (state.lastRunDate === local.date && dueFollowUps.length === 0) return;
+  // Never next to an audit the team asked for: it stops after its current question, this starts then
+  if (yieldTeamAudit()) return;
 
   running = true;
   try {
@@ -197,6 +210,7 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
           promptIdsByEngine: stalestPromptIdsByEngine(brandId, followEngines, perDay),
           engines: followEngines,
           sampleSize,
+          onStarted: noteBatch,
         });
         scheduleFollowUp(brandId, batchId, f.count + 1);
       } catch (err) {
@@ -225,7 +239,10 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
           promptIdsByEngine,
           engines: [...engines],
           sampleSize,
-          onStarted: () => markStarted(brand.id),
+          onStarted: (id) => {
+            markStarted(brand.id);
+            noteBatch(id);
+          },
         });
         scheduleFollowUp(brand.id, batchId, 0);
       } catch (err) {
@@ -265,13 +282,17 @@ export function dailyAuditState(now = new Date()): "off" | "later" | "soon" | "d
   return local.hour === hour - 1 ? "soon" : "later";
 }
 
-/** Engines the daily audit will ask again today for this client (they were at a limit earlier). */
-export function followUpEngines(brandId: string, now = new Date()): string[] {
+/**
+ * Follow-ups still to come today, over all clients (they share the engines' limits): the engines
+ * they ask, and whether one starts within the hour.
+ */
+export function pendingFollowUps(now = new Date()): { engines: string[]; soon: boolean } {
   const settings = getSettings<ScheduleSettings>("crawler_settings", {});
-  if (!settings.scheduleEnabled) return [];
+  if (!settings.scheduleEnabled) return { engines: [], soon: false };
   const tz = settings.scheduleTimeZone && isValidTimeZone(settings.scheduleTimeZone) ? settings.scheduleTimeZone : serverTimeZone();
-  const f = getSettings<ScheduleState>(STATE_KEY, {}).followUps?.[brandId];
-  return f && f.date === zonedDateHour(now, tz).date && f.count < FOLLOW_UPS_PER_DAY ? f.engines : [];
+  const today = zonedDateHour(now, tz).date;
+  const left = Object.values(getSettings<ScheduleState>(STATE_KEY, {}).followUps ?? {}).filter((f) => f.date === today && f.count < FOLLOW_UPS_PER_DAY);
+  return { engines: [...new Set(left.flatMap((f) => f.engines))], soon: left.some((f) => Date.parse(f.next) <= now.getTime() + 3_600_000) };
 }
 
 /** Questions per engine the daily audit needs each day, over all clients. */

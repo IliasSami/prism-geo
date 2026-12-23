@@ -1,10 +1,10 @@
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRef, useState, type ReactNode } from "react";
 import type { RequestKind, RequestStatus } from "@prismgeo/db";
 import { Badge, Button, Notice, engineLabel, plural, type Tone } from "@/components/ui";
 import { LocalTime } from "@/components/LocalTime";
+import { useAction } from "./useAction";
 import { send } from "./send";
 
 /** A request as the pages show it, built on the server (requestView). */
@@ -39,35 +39,39 @@ const STATUS: Record<RequestStatus, { label: string; tone: Tone }> = {
   failed: { label: "Not finished", tone: "danger" },
 };
 
-export function RequestList({ requests }: { requests: RequestView[] }) {
-  const router = useRouter();
-  const [busy, setBusy] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const act = async (r: RequestView, action: "approve" | "decline" | "cancel" | "support") => {
+/** Questions of one request shown without unfolding. */
+const SHOWN = 5;
+
+const DONE = { approve: "Approved.", decline: "Declined.", cancel: "Cancelled.", support: "You were added to it." } as const;
+type Action = keyof typeof DONE;
+
+/** Stays on the page when the last request is gone (`empty`), so what happened to it can be read. */
+export function RequestList({ requests, empty }: { requests: RequestView[]; empty?: ReactNode }) {
+  const { busy, error, run } = useAction();
+  const [done, setDone] = useState<string | null>(null);
+  const status = useRef<HTMLDivElement>(null);
+  const act = async (r: RequestView, action: Action) => {
     let note: string | undefined;
     if (action === "decline") {
       const typed = window.prompt(`Why not? ${r.createdName} sees this (you can leave it empty).`);
       if (typed === null) return;
       note = typed.trim() || undefined;
     }
-    setBusy(r.id);
-    setError(null);
-    try {
-      await send("PATCH", "/api/requests", { id: r.id, action, note });
-    } catch (err) {
-      setError((err as Error).message);
-    } finally {
-      setBusy(null);
-      router.refresh();
-    }
+    setDone(null);
+    if (await run(() => send("PATCH", "/api/requests", { id: r.id, action, note }))) setDone(`${r.title}: ${DONE[action]}`);
+    // The button that was pressed is usually gone now
+    status.current?.focus();
   };
   return (
     <>
-      {error && (
-        <div className="p-4">
-          <Notice tone="danger">{error}</Notice>
-        </div>
-      )}
+      <div ref={status} role="status" tabIndex={-1} className="outline-none">
+        {(error || done) && (
+          <div className="p-4">
+            <Notice tone={error ? "danger" : "success"}>{error || done}</Notice>
+          </div>
+        )}
+      </div>
+      {requests.length === 0 && empty}
       <ul className="divide-y divide-zinc-100">
         {requests.map((r) => (
           <li key={r.id} className="flex flex-col gap-3 px-5 py-4 md:flex-row md:items-start">
@@ -78,12 +82,24 @@ export function RequestList({ requests }: { requests: RequestView[] }) {
               </div>
               {r.lines.length > 0 && (
                 <ul className="list-disc space-y-0.5 pl-5 text-base text-zinc-800">
-                  {r.lines.map((l) => (
+                  {r.lines.slice(0, SHOWN).map((l) => (
                     <li key={l} className="break-words">
                       {l}
                     </li>
                   ))}
                 </ul>
+              )}
+              {r.lines.length > SHOWN && (
+                <details>
+                  <summary className="cursor-pointer text-sm font-medium text-accent-700">{r.lines.length - SHOWN} more</summary>
+                  <ul className="mt-1 list-disc space-y-0.5 pl-5 text-base text-zinc-800">
+                    {r.lines.slice(SHOWN).map((l) => (
+                      <li key={l} className="break-words">
+                        {l}
+                      </li>
+                    ))}
+                  </ul>
+                </details>
               )}
               {r.kind === "audit" && (
                 <p className="text-sm text-zinc-600 tabular">
@@ -103,21 +119,21 @@ export function RequestList({ requests }: { requests: RequestView[] }) {
             <div className="flex shrink-0 flex-wrap gap-2">
               {r.mayDecide && r.status === "open" && (
                 <>
-                  <Button size="sm" variant="primary" disabled={busy !== null} onClick={() => act(r, "approve")}>
+                  <Button size="sm" variant="primary" disabled={busy} onClick={() => act(r, "approve")}>
                     Approve
                   </Button>
-                  <Button size="sm" disabled={busy !== null} onClick={() => act(r, "decline")}>
+                  <Button size="sm" disabled={busy} onClick={() => act(r, "decline")}>
                     Decline
                   </Button>
                 </>
               )}
               {r.maySupport && (
-                <Button size="sm" disabled={busy !== null} onClick={() => act(r, "support")}>
+                <Button size="sm" disabled={busy} onClick={() => act(r, "support")}>
                   I want this too
                 </Button>
               )}
               {r.mayCancel && (
-                <Button size="sm" variant="ghost" disabled={busy !== null} onClick={() => window.confirm(r.status === "running" ? "Stop this audit? Answers so far are kept." : "Cancel this request?") && void act(r, "cancel")}>
+                <Button size="sm" variant="ghost" disabled={busy} onClick={() => window.confirm(r.status === "running" ? "Stop this audit? Answers so far are kept." : "Cancel this request?") && void act(r, "cancel")}>
                   {r.status === "running" ? "Stop" : "Cancel"}
                 </Button>
               )}

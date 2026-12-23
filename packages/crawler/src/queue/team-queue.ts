@@ -1,9 +1,11 @@
 import { ENGINES, ENGINE_IDS } from "@prismgeo/core";
-import { getRawDb, getSettings, listRequests, moveRequest, type AuditPayload, type TeamRequest } from "@prismgeo/db";
-import { engineRoomVia } from "./autopilot";
+import { getRawDb, getRequest, getSettings, listRequests, moveRequest, type AuditPayload, type TeamRequest } from "@prismgeo/db";
+import { autopilotBusy, engineRoomVia } from "./autopilot";
 import { getCalibration } from "./calibrate";
 import { BatchRunningError, CrawlerOrchestrator, closeStaleBatches, type CrawlBatchOptions, type EngineName } from "./crawler-orchestrator";
-import { dailyAuditNeed, dailyAuditState, followUpEngines, rollingAuditRunning } from "./scheduler";
+import { apiRouteFor, type ApiKeys } from "../engines/api-engines";
+import { browserUseOf } from "../engines/budgets";
+import { dailyAuditNeed, dailyAuditState, pendingFollowUps, rollingAuditRunning, scheduledSince } from "./scheduler";
 
 /**
  * Audits the team asked for. They never start by themselves next to anything else: one waits here
@@ -14,16 +16,17 @@ import { dailyAuditNeed, dailyAuditState, followUpEngines, rollingAuditRunning }
 
 /** An answer this recent is not asked for again, unless the request says so. */
 export const FRESH_HOURS = 24;
-/** A request that found no room for this long is closed, with the reason. */
+/** A request that got no answer for this long is closed, with the reason. */
 export const GIVE_UP_DAYS = 7;
 /** Reasons a question was not really asked; it stays in the plan. */
-const NOT_ASKED = new Set(["stopped", "budget_reached", "api_budget_reached", "cooling_down", "skipped_after_blocks", "skipped_setup", "skipped_after_network", "skipped_after_not_accepted"]);
+const NOT_ASKED = new Set(["stopped", "budget_reached", "api_budget_reached", "cooling_down", "skipped_after_blocks", "skipped_setup", "skipped_after_network", "skipped_after_not_accepted", "waiting_for_person", "api_key_rejected", "network", "setup"]);
 /** After a slice without a single answer, how long before the next try. */
 const EMPTY_PAUSE_MS = 60 * 60_000;
 /** Free questions kept unused beyond the daily audit's own, so small shifts in time never cost it one. */
 const BUFFER = 10;
 
 type Plan = Record<string, string[]>;
+type AuditRequest = TeamRequest<AuditPayload>;
 export const planSize = (plan: Plan): number => Object.values(plan).reduce((n, ids) => n + ids.length, 0);
 
 /** Removes questions that are paused or deleted, and those answered since `since` on that engine. */
@@ -66,16 +69,29 @@ export function dropRequested(brandId: string, plan: Plan): { plan: Plan; others
 
 const freshSince = (now: number) => new Date(now - FRESH_HOURS * 3_600_000).toISOString();
 
-/** What each engine may be asked for the team right now, after keeping back tomorrow's daily audit. */
+/** What each engine may be asked for the team right now, after keeping back what the daily audit needs. */
 export function spareRoom(engine: EngineName, brandId: string, now = Date.now()): { room: number; waiting: string | null } {
-  if (followUpEngines(brandId, new Date(now)).includes(engine)) return { room: 0, waiting: `${ENGINES[engine].label}: the daily audit still needs it today` };
+  const label = ENGINES[engine].label;
+  const followUps = pendingFollowUps(new Date(now)).engines;
+  if (followUps.includes(engine)) return { room: 0, waiting: `${label}: the daily audit still needs it today` };
   const r = engineRoomVia(engine, brandId, now);
   const need = dailyAuditNeed();
-  if (r.browserUsed === undefined || r.room === 0 || need === 0) return { room: r.room, waiting: r.waiting };
-  // The free budget counts the last 24 hours. The daily audit's own questions leave it at the pace
-  // the next one asks, so only what those 24 hours do not hold yet has to be kept back
-  const room = Math.max(0, r.room - Math.max(0, need - r.browserUsed) - BUFFER);
-  return room ? { room, waiting: null } : { room: 0, waiting: `${ENGINES[engine].label}: what is left is kept for the daily audit` };
+  if (r.room === 0 || need === 0) return { room: r.room, waiting: r.waiting };
+  let keep: number;
+  if (r.browser) {
+    // The free budget counts the last 24 hours. The daily audit's own questions leave it at the pace
+    // the next one asks, so only what it has not used in those 24 hours has to be kept back
+    keep = Math.max(0, need - browserUseOf(engine, scheduledSince(freshSince(now)))) + BUFFER;
+  } else {
+    // Allowances of keys start again at midnight UTC and are shared by all engines that use one:
+    // until the daily audit has run in this UTC day its whole need stays, then only its follow-ups'
+    const keys = getSettings<ApiKeys>("byok_api_keys", {});
+    const settings = getSettings<Record<string, unknown>>("engine_settings", {});
+    const ran = scheduledSince(`${new Date(now).toISOString().slice(0, 10)}T00:00:00.000Z`).length > 0;
+    keep = need * ENGINE_IDS.filter((e) => settings[e] !== false && apiRouteFor(e, keys) && (!ran || followUps.includes(e))).length;
+  }
+  const room = Math.max(0, r.room - keep);
+  return room ? { room, waiting: null } : { room: 0, waiting: `${label}: what is left is kept for the daily audit` };
 }
 
 /** The questions of `plan` that can be asked now, or why none can. */
@@ -118,19 +134,34 @@ function settle(r: TeamRequest<AuditPayload>, asked: Plan, batchId: string, now:
     });
     if (kept.length) plan[engine] = kept;
   }
-  const payload: AuditPayload = { ...r.payload, plan, answered: r.payload.answered + got, waiting: undefined, notBefore: got ? undefined : new Date(now + EMPTY_PAUSE_MS).toISOString() };
-  const stoppedByHand = !yielded && errors.some((e) => e.kind === "stopped");
+  const payload: AuditPayload = { ...r.payload, plan, answered: r.payload.answered + got, waiting: undefined, yielded: undefined, progressAt: got ? new Date(now).toISOString() : r.payload.progressAt, notBefore: got ? undefined : new Date(now + EMPTY_PAUSE_MS).toISOString() };
+  const stoppedByHand = !yielded && !r.payload.yielded && errors.some((e) => e.kind === "stopped");
   moveRequest(r.id, ["running"], { payload, status: stoppedByHand ? "cancelled" : planSize(plan) ? "queued" : "done", ...(stoppedByHand ? { note: "Stopped before it was finished." } : {}) });
 }
 
 /** The audit this process is running for the team, if any. */
-let current: { batchId: string | null; yielded: boolean } | null = null;
+let current: { requestId: string; batchId: string | null; yielded: boolean } | null = null;
+export const teamAuditActive = (): boolean => current !== null;
+
+/** Asks the team's audit to make way for the daily one; it goes on afterwards. False when none runs. */
+export function yieldTeamAudit(): boolean {
+  if (!current) return false;
+  if (!current.yielded) {
+    current.yielded = true;
+    // Written down too: after a restart it must not look like someone stopped it
+    const r = getRequest(current.requestId) as AuditRequest | undefined;
+    if (r) moveRequest(r.id, ["running"], { payload: { ...r.payload, yielded: true } });
+  }
+  if (current.batchId) CrawlerOrchestrator.requestStop(current.batchId);
+  return true;
+}
 
 /** One check, once a minute. `execute` is replaced in tests, which must not reach an engine. */
 export async function runTeamQueue(now = Date.now(), execute: (o: CrawlBatchOptions) => Promise<string> = (o) => CrawlerOrchestrator.executeBatch(o)): Promise<void> {
   const daily = dailyAuditState(new Date(now));
+  const dailyFirst = daily === "due" || daily === "soon" || pendingFollowUps(new Date(now)).soon;
   if (current) {
-    if (daily === "due" && current.batchId && CrawlerOrchestrator.requestStop(current.batchId)) current.yielded = true;
+    if (dailyFirst) yieldTeamAudit();
     return;
   }
   // Left "running" by a process that stopped: take up what was not asked yet
@@ -145,8 +176,8 @@ export async function runTeamQueue(now = Date.now(), execute: (o: CrawlBatchOpti
     if (r.payload.waiting !== waiting) moveRequest(r.id, ["queued"], { payload: { ...r.payload, waiting } });
   };
   closeStaleBatches();
-  const busy = getRawDb().prepare("SELECT 1 FROM crawl_batches WHERE status = 'running' LIMIT 1").get() || rollingAuditRunning() || getCalibration()?.status === "running";
-  if (busy || daily === "due" || daily === "soon") {
+  const busy = getRawDb().prepare("SELECT 1 FROM crawl_batches WHERE status = 'running' LIMIT 1").get() || rollingAuditRunning() || autopilotBusy() || getCalibration()?.status === "running";
+  if (busy || dailyFirst) {
     for (const r of queued) wait(r, busy ? "Another audit is running" : "The daily audit goes first");
     return;
   }
@@ -159,16 +190,16 @@ export async function runTeamQueue(now = Date.now(), execute: (o: CrawlBatchOpti
     }
     const paused = r.payload.notBefore && Date.parse(r.payload.notBefore) > now;
     const s = paused ? { now: {}, waiting: ["The last try got no answer; the next one is within the hour"] } : slice(r, plan, now);
-    const tooOld = now - Date.parse(r.decidedAt ?? r.createdAt) > GIVE_UP_DAYS * 86_400_000;
+    const tooOld = now - Date.parse(r.payload.progressAt ?? r.decidedAt ?? r.createdAt) > GIVE_UP_DAYS * 86_400_000;
     if (tooOld || !planSize(s.now)) {
       const why = s.waiting.join("; ") || "No engine has room to spare";
-      if (tooOld) moveRequest(r.id, ["queued"], { status: "failed", note: `Not finished within ${GIVE_UP_DAYS} days.${s.waiting.length ? ` ${why}` : ""}` });
+      if (tooOld) moveRequest(r.id, ["queued"], { status: "failed", note: `No answer for ${GIVE_UP_DAYS} days.${s.waiting.length ? ` ${why}` : ""}` });
       else wait(r, why);
       continue;
     }
     const claimed = moveRequest(r.id, ["queued"], { status: "running", batchId: null, payload: { ...r.payload, plan, waiting: undefined } }) as TeamRequest<AuditPayload> | undefined;
     if (!claimed) continue; // cancelled a moment ago
-    const run = (current = { batchId: null as string | null, yielded: false });
+    const run = (current = { requestId: r.id, batchId: null as string | null, yielded: false });
     try {
       const batchId = await execute({
         brandId: r.brandId,
@@ -177,7 +208,8 @@ export async function runTeamQueue(now = Date.now(), execute: (o: CrawlBatchOpti
         sampleSize: 1,
         onStarted: (id) => {
           run.batchId = id;
-          moveRequest(r.id, ["running"], { batchId: id });
+          // Cancelled while it was starting: stop before the first question (also when the daily audit became due)
+          if (!moveRequest(r.id, ["running"], { batchId: id }) || run.yielded) CrawlerOrchestrator.requestStop(id);
         },
       });
       settle(claimed, s.now, batchId, now, run.yielded);

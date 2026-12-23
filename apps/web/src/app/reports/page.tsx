@@ -6,7 +6,7 @@ import { getFrozenReport, listFrozenReports } from "@prismgeo/db";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
 import { requirePage } from "@/lib/team/page";
 import { can } from "@/lib/team/actor";
-import { Card, CardHeader, EmptyState, LinkButton, PageHeader, buttonClass, plural } from "@/components/ui";
+import { Card, CardHeader, EmptyState, LinkButton, Notice, PageHeader, buttonClass, plural } from "@/components/ui";
 import { LocalTime } from "@/components/LocalTime";
 import { FreezeForm, FrozenReportText, RemoveReport } from "./ReportsClient";
 
@@ -52,6 +52,7 @@ export default async function ReportsPage({ searchParams }: { searchParams: Prom
   return (
     <div className="space-y-6">
       <PageHeader title="Reports" description="The live pages move with every audit. A kept report stays as it was, so everyone can refer to the same numbers." />
+      {id && <Notice tone="warning">That report does not exist for {brand.name}. It may belong to another client, or it was deleted.</Notice>}
       {can(actor, "data.export") && <FreezeForm brandId={brand.id} />}
       <Card className="overflow-hidden">
         <CardHeader title="Kept reports" />

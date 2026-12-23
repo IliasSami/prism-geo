@@ -17,7 +17,7 @@ export default async function RequestsPage() {
   const actor = await requirePage("tracking.suggest");
   const brand = await activeBrandFromCookies();
   if (!brand) redirect("/setup");
-  const all = listRequests({ brandId: brand.id, limit: 100 }).map((r) => requestView(actor, r));
+  const all = listRequests({ brandId: brand.id, limit: 300 }).map((r) => requestView(actor, r));
   const live = all.filter((r) => LIVE_REQUEST.includes(r.status));
   const past = all.filter((r) => !LIVE_REQUEST.includes(r.status));
   return (
@@ -26,7 +26,7 @@ export default async function RequestsPage() {
       <SuggestForms brandId={brand.id} />
       <Card className="overflow-hidden">
         <CardHeader title="Open" />
-        {live.length === 0 ? <EmptyState icon={<Inbox className="h-5 w-5" />} title="No open requests" description="What the team asks for shows up here until it is decided and done." /> : <RequestList requests={live} />}
+        <RequestList requests={live} empty={<EmptyState icon={<Inbox className="h-5 w-5" />} title="No open requests" description="What the team asks for shows up here until it is decided and done." />} />
       </Card>
       {past.length > 0 && (
         <Card className="overflow-hidden">

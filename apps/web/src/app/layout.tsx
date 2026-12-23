@@ -10,7 +10,7 @@ import { activeBrandFromCookies } from "@/app/api/_lib/brand";
 import { engineSummary, getEngineViews, getLatestAudit } from "@/components/insights/engine-state";
 import { formatWhen } from "@/components/ui";
 import { AccessProvider, Can, PreviewBar, type Viewer } from "@/components/team/Access";
-import { permissionsOf } from "@/lib/team/actor";
+import { can, permissionsOf } from "@/lib/team/actor";
 import { pageActor } from "@/lib/team/page";
 import { accessConfig } from "@/lib/team/access";
 import { LiveProvider } from "@/components/team/Live";
@@ -65,6 +65,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
   const views = getEngineViews(brand?.id);
   const summary = engineSummary(views);
   const latest = getLatestAudit(brand?.id);
+  // These props are part of every page's source, so they are only there for people who can use them
+  const mayAudit = can(actor, "crawl.run") || can(actor, "crawl.request");
   const engineOptions = views.map((v) => ({
     engine: v.engine,
     enabled: v.enabled,
@@ -85,7 +87,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         </a>
         <AccessProvider viewer={viewer}>
         <LiveProvider brandId={brand?.id} enabled={viewer.team}>
-        <AuditProvider brandId={brand?.id} brandName={brand?.name} totalPrompts={activePromptCount} engines={engineOptions}>
+        <AuditProvider brandId={brand?.id} brandName={brand?.name} totalPrompts={activePromptCount} engines={mayAudit ? engineOptions : []}>
           <Navigation
             brandId={brand?.id}
             brandName={brand?.name}

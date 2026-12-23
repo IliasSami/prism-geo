@@ -65,7 +65,7 @@ before(async () => {
     raw.prepare("INSERT INTO crawl_batches (id, brand_id, status, created_at, finished_at) VALUES (?, ?, 'completed', '2026-01-01T00:00:00Z', '2026-01-01T00:00:00Z')").run(`old-${brand}`, brand);
     for (let i = 0; i < 4; i++) raw.prepare("INSERT INTO prompts (id, brand_id, query_text, intent_type, active) VALUES (?, ?, ?, 'category', 1)").run(`${p}${i}`, brand, `Which ${p} shop is best number ${i}?`);
   }
-  db.setSettings("engine_settings", { chatgpt: true, gemini: true, perplexity: false, google_ai: false, google_ai_mode: false, copilot: false });
+  db.setSettings("engine_settings", { chatgpt: true, gemini: true, perplexity: false, google_aio: false, google_ai_mode: false, copilot: false });
   db.setSettings("crawler_settings", { scheduleEnabled: false, autopilotEnabled: false, paidDailyLimitUsd: 0 });
 });
 after(() => fs.rmSync(tmp, { recursive: true, force: true }));
@@ -292,4 +292,45 @@ test("the report is calculated once per state of the data and again after any ch
   db.getRawDb().prepare("UPDATE prompt_runs SET response_text = 'Nobody' WHERE id = 'run-6'").run();
   assert.ok(buildReport(brand));
   assert.equal(actors.can(null, "view.summary"), false);
+});
+
+test("how engines work and what is being asked stays with people who see the engines", async () => {
+  const raw = db.getRawDb();
+  raw
+    .prepare("INSERT INTO crawl_batches (id, brand_id, status, created_at, finished_at, current_prompt, errors_json) VALUES ('shown', ?, 'completed', '2027-01-01T00:00:00Z', '2027-01-01T00:00:00Z', 'Which secret question', ?)")
+    .run(alpha, JSON.stringify([{ engine: "gemini", promptId: "a0", kind: "error", message: "raw reason" }]));
+  try {
+    for (const role of ["viewer", "client_guest", "content"] as const) {
+      const r = await api("GET", `/api/crawl/status?brandId=${alpha}`, role);
+      assert.equal(r.status, 200);
+      assert.doesNotMatch(JSON.stringify(r.data), /secret question|raw reason/);
+    }
+    assert.match(JSON.stringify((await api("GET", `/api/crawl/status?brandId=${alpha}`, "analyst")).data), /secret question.*|raw reason/);
+  } finally {
+    raw.exec("DELETE FROM crawl_batches WHERE id = 'shown'");
+  }
+});
+
+test("an admin known only by address is never shown by that address", async () => {
+  answer("r-admin", "a0", alpha);
+  const r = await api("POST", "/api/reports", "root", { brandId: alpha, title: "January" });
+  assert.ok(r.status < 300, JSON.stringify(r.data));
+  const kept = db.getTeamDb().prepare("SELECT created_name FROM frozen_reports").get() as { created_name: string };
+  assert.equal(kept.created_name, "Admin");
+});
+
+test("one person cannot fill the list of open requests", async () => {
+  for (let i = 0; i < 30; i++) assert.ok((await api("POST", "/api/requests", "content", { brandId: alpha, kind: "questions", prompts: [`Where to buy shoes in town ${i}?`] })).status < 300);
+  assert.equal((await api("POST", "/api/requests", "content", { brandId: alpha, kind: "questions", prompts: ["Where to buy one more pair?"] })).status, 429);
+  assert.ok((await api("POST", "/api/requests", "analyst", { brandId: alpha, kind: "questions", prompts: ["Where to buy one more pair?"] })).status < 300);
+});
+
+test("open pages notice changed questions, also for a client without audits", async () => {
+  const v = async () => (await api("GET", `/api/pulse?brandId=${gamma.id}`, "root")).data.v;
+  const gamma = db.createBrand({ name: "Gamma Tea", domain: "gamma.example" } as Parameters<typeof db.createBrand>[0]);
+  const raw = db.getRawDb();
+  raw.prepare("INSERT INTO prompts (id, brand_id, query_text, intent_type, active) VALUES ('g0', ?, 'Which tea?', 'category', 1)").run(gamma.id);
+  const first = await v();
+  raw.prepare("UPDATE prompts SET query_text = 'Which green tea?' WHERE id = 'g0'").run();
+  assert.notEqual(await v(), first);
 });

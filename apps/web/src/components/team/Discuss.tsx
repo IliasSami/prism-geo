@@ -7,8 +7,9 @@ import type { TargetKind } from "@prismgeo/db";
 import { Button, Field, IconButton, Notice, buttonClass, cn, inputClass, textareaClass } from "@/components/ui";
 import { Drawer } from "@/components/answers/Drawer";
 import { LocalTime } from "@/components/LocalTime";
-import { request } from "@/components/request";
-import { useCan } from "./Access";
+import { OfflineError, request } from "@/components/request";
+import { useCan, useViewer } from "./Access";
+import { noteChange, useLiveCounts } from "./Live";
 import { send } from "./send";
 import { TaskRow, type TaskView } from "./TaskRow";
 
@@ -19,12 +20,26 @@ interface Discussion {
   me: string | null;
 }
 
+/** Text typed but not sent, kept while this page is open: closing a panel by accident loses nothing. */
+interface Draft {
+  body: string;
+  task: { title: string; ownerEmail: string; due: string } | null;
+}
+const drafts = new Map<string, Draft>();
+
 /** Comments and tasks about one question, answer or source. */
 export function DiscussPanel({ kind, id, brandId }: { kind: TargetKind; id: string; brandId?: string }) {
   const router = useRouter();
+  const draftKey = `${kind}:${id}`;
+  const { version } = useLiveCounts();
+  const team = useViewer()?.team;
   const [data, setData] = useState<Discussion | null>(null);
-  const [body, setBody] = useState("");
-  const [task, setTask] = useState<{ title: string; ownerEmail: string; due: string } | null>(null);
+  const [body, setBody] = useState(() => drafts.get(draftKey)?.body ?? "");
+  const [task, setTask] = useState<Draft["task"]>(() => drafts.get(draftKey)?.task ?? null);
+  useEffect(() => {
+    if (body || task) drafts.set(draftKey, { body, task });
+    else drafts.delete(draftKey);
+  }, [draftKey, body, task]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -39,24 +54,30 @@ export function DiscussPanel({ kind, id, brandId }: { kind: TargetKind; id: stri
       setError((err as Error).message);
     }
   }, [kind, id, brandId]);
+  // Again whenever the team's work changes, so an open discussion shows what others write
   useEffect(() => {
-    setData(null);
     void load();
-  }, [load]);
+  }, [load, version]);
 
   /** Runs a change, then shows the result here and in the page behind. */
   const change = async (fn: () => Promise<unknown>): Promise<boolean> => {
+    if (busy) return false;
     setBusy(true);
     setError(null);
+    let reached = true;
     try {
       await fn();
       return true;
     } catch (err) {
+      reached = !(err instanceof OfflineError);
       setError((err as Error).message);
       return false;
     } finally {
-      await load();
-      router.refresh();
+      if (reached) {
+        await load();
+        router.refresh();
+        noteChange();
+      }
       setBusy(false);
     }
   };
@@ -87,6 +108,7 @@ export function DiscussPanel({ kind, id, brandId }: { kind: TargetKind; id: stri
               <input id="task-title" autoFocus required minLength={3} maxLength={200} className={inputClass} value={task.title} onChange={(e) => setTask({ ...task, title: e.target.value })} />
             </Field>
             <div className="grid gap-3 sm:grid-cols-2">
+              {data.people.length > 1 && (
               <Field label="Who does it" htmlFor="task-owner">
                 <select id="task-owner" className={inputClass} value={task.ownerEmail} onChange={(e) => setTask({ ...task, ownerEmail: e.target.value })}>
                   <option value="">Nobody yet</option>
@@ -97,6 +119,7 @@ export function DiscussPanel({ kind, id, brandId }: { kind: TargetKind; id: stri
                   ))}
                 </select>
               </Field>
+              )}
               <Field label="Due" htmlFor="task-due">
                 <input id="task-due" type="date" className={inputClass} value={task.due} onChange={(e) => setTask({ ...task, due: e.target.value })} />
               </Field>
@@ -116,7 +139,7 @@ export function DiscussPanel({ kind, id, brandId }: { kind: TargetKind; id: stri
         ) : (
           <ul className="divide-y divide-zinc-100 rounded-lg border border-zinc-200">
             {data.tasks.map((t) => (
-              <TaskRow key={t.id} task={t} people={data.people} busy={busy} onChange={(patch) => change(() => send("PATCH", "/api/tasks", { id: t.id, version: t.version, ...patch }))} />
+              <TaskRow key={t.id} task={t} people={data.people} busy={busy} onChange={(patch) => change(() => send("PATCH", "/api/tasks", { id: t.id, version: t.version, ...patch }))} onDelete={() => void change(() => send("DELETE", "/api/tasks", { id: t.id }))} />
             ))}
           </ul>
         )}
@@ -150,7 +173,7 @@ export function DiscussPanel({ kind, id, brandId }: { kind: TargetKind; id: stri
             if (body.trim() && (await change(() => send("POST", "/api/comments", { brandId, target, body })))) setBody("");
           }}
         >
-          <textarea aria-label="Write a comment" placeholder="Write a comment for the team" rows={3} maxLength={4000} className={textareaClass} value={body} onChange={(e) => setBody(e.target.value)} />
+          <textarea aria-label="Write a comment" placeholder={team ? "Write a comment for the team" : "Write a note"} rows={3} maxLength={4000} className={textareaClass} value={body} onChange={(e) => setBody(e.target.value)} />
           <Button type="submit" size="sm" disabled={busy || !body.trim()}>
             Comment
           </Button>
@@ -177,7 +200,7 @@ export function DiscussButton({ kind, id, label, brandId, count = 0, compact = f
         <MessageCircle className={cn("h-4 w-4", count > 0 && "text-accent-600")} aria-hidden />
         {compact ? count > 0 && <span className="tabular">{count}</span> : name}
       </button>
-      <Drawer open={open} onClose={() => setOpen(false)} title={label}>
+      <Drawer open={open} onClose={() => setOpen(false)} title={label} label="Discussion">
         {open && <DiscussPanel kind={kind} id={id} brandId={brandId} />}
       </Drawer>
     </>

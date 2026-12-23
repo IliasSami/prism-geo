@@ -117,7 +117,7 @@ export default async function CitationsPage({
           similarityScore: Number(c.similarity_score),
           // Stored before the reuse check (shared phrases + minimum score) existed: not evidence of reuse
           verified: c.shared_shingles !== null && c.shared_shingles !== undefined,
-          answerSentence: c.answer_sentence ? String(c.answer_sentence) : null,
+          answerSentence: c.answer_sentence && can(actor, "view.answers") ? String(c.answer_sentence) : null,
         }))
       : [];
 

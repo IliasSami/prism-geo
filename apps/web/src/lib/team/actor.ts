@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getMemberByEmail, touchMember } from "@prismgeo/db";
 import { isRole, roleCan, PERMISSION_IDS, type Permission, type Role } from "@prismgeo/core";
-import { accessConfig, adminEmails, isLocalRequest, verifiedEmail } from "./access";
+import { GATEWAY_HEADER, accessConfig, adminEmails, isLocalRequest, verifiedEmail } from "./access";
 
 /** Who a request is from. Every page, API route and MCP call is decided from this. */
 export interface Actor {
@@ -40,6 +40,8 @@ const OWNER: Actor = { kind: "owner", email: "this computer", name: "This comput
 /** The person behind a request, or null when nobody allowed is signed in. */
 export async function resolveActor(headers: Headers): Promise<Actor | null> {
   const config = accessConfig();
+  // The team address is in use but its login is not configured here: closed, never open to everyone
+  if (!config.enabled && headers.has(GATEWAY_HEADER)) return null;
   // No login configured: the single-user app as it always was
   if (!config.enabled || isLocalRequest(headers)) return withPreview(OWNER, headers);
 
@@ -49,7 +51,7 @@ export async function resolveActor(headers: Headers): Promise<Actor | null> {
   const m = getMemberByEmail(email);
   if (adminEmails().includes(email)) {
     if (m) touchMember(m);
-    return withPreview({ kind: "member", email, name: m?.name ?? email, role: "admin", realRole: "admin", brandIds: null }, headers);
+    return withPreview({ kind: "member", email, name: m?.name ?? "Admin", role: "admin", realRole: "admin", brandIds: null }, headers);
   }
   if (!m || !m.active || !isRole(m.role)) return null;
   touchMember(m);

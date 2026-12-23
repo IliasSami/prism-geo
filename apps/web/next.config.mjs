@@ -13,6 +13,21 @@ const nextConfig = {
   // The app ships no optimized images; turning the optimizer off removes the /_next/image attack surface
   images: { unoptimized: true },
   poweredByHeader: false,
+  // Never inside a frame: on this computer the dashboard needs no login, so another site could
+  // otherwise show it invisibly and have someone click its buttons
+  async headers() {
+    return [
+      {
+        source: "/:path*",
+        headers: [
+          { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+          { key: "X-Frame-Options", value: "DENY" },
+          { key: "X-Content-Type-Options", value: "nosniff" },
+          { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+        ],
+      },
+    ];
+  },
   // Pages merged into others keep working at their old URLs
   async redirects() {
     return [

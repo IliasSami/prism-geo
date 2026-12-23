@@ -22,7 +22,7 @@ const STEPS = [
 /**
  * Three-step onboarding: client profile, competitors, and the questions to track. Engine access
  * (sessions, API keys) is configured later on Engines and in Settings, after a first audit.
- * Generated questions are shown for review on the Prompts page right after the client is created.
+ * Generated questions are shown for review on the Questions page right after the client is created.
  */
 export default function SetupWizardPage() {
   const [step, setStep] = useState(1);
@@ -441,7 +441,7 @@ export default function SetupWizardPage() {
                       className="w-full accent-accent-600"
                     />
                     <p className="text-xs text-zinc-500">
-                      After you create the client, the questions open on the Prompts page so you can read them and edit or pause any that don&apos;t sound
+                      After you create the client, the questions open on the Questions page so you can read them and edit or pause any that don&apos;t sound
                       like your buyers, before the first audit.
                     </p>
                   </div>

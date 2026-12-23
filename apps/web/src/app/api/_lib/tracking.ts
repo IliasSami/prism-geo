@@ -38,4 +38,4 @@ export function addCompetitor(brand: BrandRecord, c: { name: string; domain: str
 }
 
 /** Shown when a change was based on values someone else changed in the meantime. */
-export const CHANGED_MEANWHILE = "Someone else changed this in the meantime. Reload the page to see the current version, then try again.";
+export const CHANGED_MEANWHILE = "Someone else changed this in the meantime. The current version is shown now; check it and try again.";

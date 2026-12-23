@@ -1,0 +1,10 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "prismgeo-connector",
+  "main": "worker.js",
+  "compatibility_date": "2026-12-01",
+  // No address of its own: only the Pages project can call it
+  "workers_dev": false,
+  "preview_urls": false,
+  "vpc_services": [{ "binding": "PRISMGEO", "service_id": "<VPC service id from step 2>" }]
+}

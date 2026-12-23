@@ -59,8 +59,8 @@ export const API_RULES: Record<string, Rule> = {
   "GET /api/pulse": { needs: "view.summary" },
   "POST /api/reanalyze": { needs: "tracking.manage", log: "Re-checked past answers" },
   "GET /api/reports": { needs: "view.summary" },
-  "POST /api/reports": { needs: "data.export", log: "Froze a report" },
-  "DELETE /api/reports": { needs: "team.manage", log: "Deleted a frozen report" },
+  "POST /api/reports": { needs: "data.export", log: "Kept a report" },
+  "DELETE /api/reports": { needs: "team.manage", log: "Deleted a kept report" },
   // Asking for an audit needs crawl.request, deciding needs crawl.run or tracking.manage: checked in the route
   "POST /api/requests": { needs: "tracking.suggest", log: "Sent a request" },
   "PATCH /api/requests": { needs: "tracking.suggest", log: "Handled a request" },

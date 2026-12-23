@@ -174,6 +174,8 @@ test("without a login setup every request is the single user, as before", async 
   try {
     const actor = await actors.resolveActor(new Headers({ host: "geo.lan" }));
     assert.deepEqual([actor?.kind, actor?.role, actor?.brandIds], ["owner", "admin", null]);
+    // Through the team address it stays closed: a forgotten login setup must not open it to everyone
+    assert.equal(await actors.resolveActor(new Headers({ host: "geo.lan", "x-prismgeo-gateway": "1" })), null);
   } finally {
     process.env.PRISMGEO_ACCESS_AUD = aud;
     process.env.PRISMGEO_ACCESS_TEAM_DOMAIN = domain;

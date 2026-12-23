@@ -38,6 +38,10 @@ export interface AuditPayload {
   waiting?: string;
   /** Not tried again before this time (ISO): the last try got no answer. */
   notBefore?: string;
+  /** When an answer last came in (ISO). */
+  progressAt?: string;
+  /** It was stopped to let the daily audit go first, so it goes on afterwards. */
+  yielded?: boolean;
 }
 export interface QuestionsPayload {
   prompts: string[];

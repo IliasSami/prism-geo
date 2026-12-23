@@ -4,7 +4,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowRight } from "lucide-react";
 import type { Role } from "@prismgeo/core";
-import type { TeamComment } from "@prismgeo/db";
+import type { Target } from "@prismgeo/db";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
 import { can } from "@/lib/team/actor";
 import { requirePage } from "@/lib/team/page";
@@ -14,7 +14,9 @@ import { buildReport } from "@/lib/report";
 import { Badge, Card, CardHeader, PageHeader, Stat, engineLabel, plural } from "@/components/ui";
 import { LocalTime } from "@/components/LocalTime";
 import { RequestList } from "@/components/team/RequestList";
-import { STATUS_LABEL, dueLabel } from "@/components/team/TaskRow";
+import { Due } from "@/components/team/Due";
+import { STATUS_LABEL, TARGET_LABEL, targetHref } from "@/components/team/labels";
+import { accessConfig } from "@/lib/team/access";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Today" };
@@ -31,7 +33,6 @@ const DEFAULT_ORDER: Block[] = ["decisions", "tasks", "audits", "numbers", "spen
 
 const linkCls = "tap-target inline-flex h-9 items-center gap-1 text-sm font-medium text-accent-700 hover:text-accent-800";
 const usd = (n: number) => `$${n.toFixed(2)}`;
-const commentHref = (c: TeamComment) => (c.target.kind === "source" ? `/citations?view=domains&q=${encodeURIComponent(c.target.id)}` : c.target.kind === "answer" ? `/responses?q=${encodeURIComponent(c.target.label.slice(0, 120))}` : c.target.kind === "question" ? "/prompts" : "/tasks");
 
 const DAILY: Record<ReturnType<typeof auditState>["daily"], string> = {
   off: "The daily audit is switched off.",
@@ -46,7 +47,8 @@ export default async function TodayPage() {
   const actor = await requirePage("collab");
   const brand = await activeBrandFromCookies();
   if (!brand) redirect("/setup");
-  const here = hereNow(brand.id);
+  const team = accessConfig().enabled;
+  const here = team ? hereNow(brand.id) : [];
 
   const blocks: Record<Block, () => ReactNode> = {
     numbers: () => {
@@ -63,12 +65,12 @@ export default async function TodayPage() {
       );
     },
     decisions: () => {
+      if (!team || (!can(actor, "crawl.run") && !can(actor, "tracking.manage"))) return null;
       const open = decisionsFor(actor, brand.id);
-      if (!open.length) return null;
       return (
         <Card className="overflow-hidden">
           <CardHeader title={`Waiting for your decision (${open.length})`} actions={<More href="/requests">All requests</More>} />
-          <RequestList requests={open.slice(0, 5).map((r) => requestView(actor, r))} />
+          <RequestList requests={open.slice(0, 5).map((r) => requestView(actor, r))} empty={<p className="px-5 py-5 text-base text-zinc-500">Nothing waits for you.</p>} />
         </Card>
       );
     },
@@ -82,11 +84,11 @@ export default async function TodayPage() {
       );
     },
     team: () => {
-      const { team } = tasksFor(actor, brand.id);
+      const { team: tasks } = tasksFor(actor, brand.id);
       return (
         <Card className="overflow-hidden">
-          <CardHeader title={`The team is working on (${team.length})`} actions={<More href="/tasks">All tasks</More>} />
-          <TaskList tasks={team} empty="No open tasks." />
+          <CardHeader title={`The team is working on (${tasks.length})`} actions={<More href="/tasks">All tasks</More>} />
+          <TaskList tasks={tasks} empty="No open tasks." />
         </Card>
       );
     },
@@ -95,7 +97,7 @@ export default async function TodayPage() {
       const a = auditState(brand);
       return (
         <Card className="overflow-hidden">
-          <CardHeader title="Audits" description={DAILY[a.daily]} actions={<More href="/requests">Requests</More>} />
+          <CardHeader title="Audits" description={DAILY[a.daily]} actions={team && <More href="/requests">Requests</More>} />
           <div className="space-y-4 px-5 py-4 text-base text-zinc-800">
             <p className="tabular">
               {a.running ? (
@@ -154,7 +156,7 @@ export default async function TodayPage() {
           <ul className="divide-y divide-zinc-100">
             {comments.map((c) => (
               <li key={c.id}>
-                <Link href={commentHref(c)} className="block px-5 py-3 transition-colors hover:bg-zinc-50">
+                <Link href={targetHref(c.target)} className="block px-5 py-3 transition-colors hover:bg-zinc-50">
                   <div className="text-sm text-zinc-500">
                     <span className="font-medium text-zinc-800">{c.authorName}</span> · <LocalTime iso={c.createdAt} />
                     {c.target.kind !== "client" && <> · {c.target.label}</>}
@@ -221,20 +223,23 @@ function Figure({ label, value, hint }: { label: string; value: string; hint: st
   );
 }
 
-function TaskList({ tasks, empty }: { tasks: Array<{ id: string; title: string; status: keyof typeof STATUS_LABEL; due: string | null; ownerName?: string; target: { kind: string; label: string } }>; empty: string }) {
+function TaskList({ tasks, empty }: { tasks: Array<{ id: string; title: string; status: keyof typeof STATUS_LABEL; due: string | null; ownerName?: string; target: Target }>; empty: string }) {
   if (!tasks.length) return <p className="px-5 py-5 text-base text-zinc-500">{empty}</p>;
-  const today = new Date().toISOString().slice(0, 10);
   return (
     <ul className="divide-y divide-zinc-100">
       {tasks.slice(0, 8).map((t) => (
         <li key={t.id} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 px-5 py-3">
           <span className="min-w-0">
             <span className="font-medium text-zinc-900">{t.title}</span>
-            {t.target.kind !== "client" && <span className="block break-words text-sm text-zinc-500">{t.target.label}</span>}
+            {t.target.kind !== "client" && (
+              <Link href={targetHref(t.target)} className="block break-words text-sm text-zinc-500 underline-offset-2 hover:text-accent-700 hover:underline">
+                {TARGET_LABEL[t.target.kind]}: {t.target.label}
+              </Link>
+            )}
           </span>
           <span className="flex items-center gap-2 text-sm text-zinc-500">
             {t.ownerName !== undefined && <span>{t.ownerName || "Nobody yet"}</span>}
-            {t.due && (t.due < today ? <Badge tone="danger">Late: {dueLabel(t.due)}</Badge> : <span>Due {dueLabel(t.due)}</span>)}
+            <Due due={t.due} done={t.status === "done"} />
             <Badge tone={t.status === "doing" ? "accent" : "outline"}>{STATUS_LABEL[t.status]}</Badge>
           </span>
         </li>

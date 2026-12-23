@@ -10,9 +10,9 @@ import { RunAuditButton } from "@/components/CrawlModal";
 import { PromptsClient } from "./PromptsClient";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Prompts" };
+export const metadata: Metadata = { title: "Questions" };
 
-export default async function PromptsPage({ searchParams }: { searchParams: Promise<{ review?: string }> }) {
+export default async function PromptsPage({ searchParams }: { searchParams: Promise<{ review?: string; q?: string }> }) {
   const actor = await requirePage("view.insights");
   const params = await searchParams;
   const brand = await activeBrandFromCookies();
@@ -33,7 +33,7 @@ export default async function PromptsPage({ searchParams }: { searchParams: Prom
 
   return (
     <div className="mx-auto max-w-6xl space-y-6">
-      <PageHeader title="Prompts" description="The questions your buyers ask. Every audit sends each active prompt to every selected engine." />
+      <PageHeader title="Questions" description="The questions your buyers ask. Every audit sends each active question to every selected engine." />
       {review && (
         <Notice
           tone="accent"
@@ -48,7 +48,7 @@ export default async function PromptsPage({ searchParams }: { searchParams: Prom
         <Card>
           <EmptyState
             icon={<Compass className="h-5 w-5" />}
-            title="No prompts yet"
+            title="No questions yet"
             description="Add the questions your buyers ask an AI assistant."
             action={
               <div className="flex flex-wrap justify-center gap-2">
@@ -58,7 +58,7 @@ export default async function PromptsPage({ searchParams }: { searchParams: Prom
           />
         </Card>
       ) : (
-        <PromptsClient prompts={prompts} brandId={brand.id} discussions={can(actor, "collab") ? discussionCounts(brand.id, "question") : {}} />
+        <PromptsClient key={params.q ?? ""} search={params.q} prompts={prompts} brandId={brand.id} discussions={can(actor, "collab") ? discussionCounts(brand.id, "question") : {}} />
       )}
     </div>
   );
