@@ -14,6 +14,7 @@
     "@prismgeo/crawler": "workspace:*",
     "@prismgeo/db": "workspace:*",
     "@prismgeo/mcp": "workspace:*",
+    "jose": "^6.2.13",
     "lucide-react": "^1.89.0",
     "next": "15.5.29",
     "playwright": "^1.65.1",

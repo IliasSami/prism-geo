@@ -1,8 +1,12 @@
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { createPrismMcpServer, getConnectorToken, type StartCrawlArgs } from "@prismgeo/mcp";
 import crypto from "node:crypto";
+import { recordActivity } from "@prismgeo/db";
 import { findBrand } from "../_lib/brand";
 import { startCrawl } from "../_lib/crawl";
+import { sameOrigin } from "../../../middleware";
+import { accessConfig, isLocalRequest } from "../../../lib/team/access";
+import { can, resolveActor, runAs, type Actor } from "../../../lib/team/actor";
 
 export const dynamic = "force-dynamic";
 
@@ -36,18 +40,49 @@ function startCrawlInProcess(args: StartCrawlArgs): unknown {
   return result.body;
 }
 
+const refused = (status: number, message: string) => Response.json({ jsonrpc: "2.0", error: { code: -32001, message }, id: null }, { status });
+
+/**
+ * Who is connecting. On this computer (or without team login) the connector token decides, as
+ * always. Through the team address it never does: the person's own sign-in does, and Claude then
+ * gets exactly that person's rights.
+ */
+async function identify(request: Request): Promise<{ actor: Actor } | { response: Response }> {
+  const throughTeamAddress = accessConfig().enabled && !isLocalRequest(request.headers);
+  if (!throughTeamAddress) {
+    if (!authorized(request)) return { response: refused(401, "Missing or invalid PrismGEO connector token") };
+    return { actor: { kind: "owner", email: "this computer", name: "This computer", role: "admin", realRole: "admin", brandIds: null } };
+  }
+  // The middleware lets this path through, so a web page must not be able to use the person's sign-in here
+  if (!sameOrigin(request.headers.get("sec-fetch-site"), request.headers.get("origin"), request.headers.get("host") || "")) return { response: refused(403, "Cross-origin requests are not allowed") };
+  const actor = await resolveActor(request.headers);
+  return actor ? { actor } : { response: refused(401, "Sign in with an address on the PrismGEO team list") };
+}
+
 /**
  * PrismGEO's MCP endpoint (Streamable HTTP, stateless) for Claude Code and claude.ai custom
  * connectors. Each request gets its own server instance, so no session state is kept here.
  */
 export async function POST(request: Request) {
-  if (!authorized(request)) {
-    return Response.json({ jsonrpc: "2.0", error: { code: -32001, message: "Missing or invalid PrismGEO connector token" }, id: null }, { status: 401 });
-  }
-  const server = createPrismMcpServer({ startCrawl: startCrawlInProcess });
-  const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-  await server.connect(transport);
-  return transport.handleRequest(request);
+  const who = await identify(request);
+  if ("response" in who) return who.response;
+  const { actor } = who;
+  return runAs({ actor, brandId: null }, async () => {
+    const server = createPrismMcpServer({
+      startCrawl: startCrawlInProcess,
+      access: { can: (p) => can(actor, p), brandIds: actor.brandIds },
+      onChange: (tool, brandId, ok) => {
+        try {
+          recordActivity({ actorEmail: actor.email, actorRole: actor.role, action: "Used Claude", brandId, detail: tool, status: ok ? 200 : 400 });
+        } catch (err) {
+          console.error("[team] Could not write the activity log:", err);
+        }
+      },
+    });
+    const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
+    await server.connect(transport);
+    return transport.handleRequest(request);
+  });
 }
 
 // Stateless mode has no server-initiated stream or session to delete

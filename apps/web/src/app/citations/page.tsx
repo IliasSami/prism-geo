@@ -1,5 +1,7 @@
 import { getRawDb } from "@prismgeo/db";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
+import { Can } from "@/components/team/Access";
+import { requirePage } from "@/lib/team/page";
 import { Download, Link2 } from "lucide-react";
 import type { Metadata } from "next";
 import { PageHeader, buttonClass } from "@/components/ui";
@@ -31,6 +33,7 @@ export default async function CitationsPage({
 }: {
   searchParams: Promise<{ type?: string; q?: string; page?: string; pp?: string; view?: string }>;
 }) {
+  await requirePage("view.insights");
   const params = await searchParams;
   const brand = await activeBrandFromCookies();
   // Without a workspace there is nothing to show (and unscoped queries would mix brands)
@@ -124,9 +127,11 @@ export default async function CitationsPage({
         description="The pages AI engines cite in their answers, and the passages from those pages that the answers reuse."
         actions={
           total > 0 && (
-            <a href={`/api/export?format=csv&type=citations&brandId=${encodeURIComponent(brandId)}`} className={buttonClass("secondary", "md")}>
-              <Download className="h-4 w-4" aria-hidden /> Export CSV
-            </a>
+            <Can do="data.export">
+              <a href={`/api/export?format=csv&type=citations&brandId=${encodeURIComponent(brandId)}`} className={buttonClass("secondary", "md")}>
+                <Download className="h-4 w-4" aria-hidden /> Export CSV
+              </a>
+            </Can>
           )
         }
       />

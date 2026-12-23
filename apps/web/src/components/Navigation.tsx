@@ -3,7 +3,10 @@
 import { useState, useEffect, useRef } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Users, Target, Link2, MessageSquareText, ListChecks, Cpu, Settings, Menu, X, BookOpen, ChevronDown } from "lucide-react";
+import { LayoutDashboard, Users, Target, Link2, MessageSquareText, ListChecks, Cpu, Settings, Menu, X, BookOpen, ChevronDown, UserCog } from "lucide-react";
+import type { Permission } from "@prismgeo/core";
+import { ROLES } from "@prismgeo/core";
+import { useViewer } from "./team/Access";
 import { BrandSwitcher } from "./BrandSwitcher";
 import { LogoMark } from "./brand/Logo";
 
@@ -11,23 +14,24 @@ import { LogoMark } from "./brand/Logo";
  * Five decision pages plus setup. Labels are the page titles. Old URLs (/sov, /competitors,
  * /fan-out, /brand) redirect, see next.config.
  */
-export const navigationGroups = [
+export const navigationGroups: Array<{ title: string; items: Array<{ label: string; href: string; icon: typeof Users; needs: Permission }> }> = [
   {
     title: "Insights",
     items: [
-      { label: "Overview", href: "/", icon: LayoutDashboard },
-      { label: "Competitors", href: "/visibility", icon: Users },
-      { label: "Gaps", href: "/opportunities", icon: Target },
-      { label: "Sources", href: "/citations", icon: Link2 },
-      { label: "Answers", href: "/responses", icon: MessageSquareText },
+      { label: "Overview", href: "/", icon: LayoutDashboard, needs: "view.summary" },
+      { label: "Competitors", href: "/visibility", icon: Users, needs: "view.summary" },
+      { label: "Gaps", href: "/opportunities", icon: Target, needs: "view.insights" },
+      { label: "Sources", href: "/citations", icon: Link2, needs: "view.insights" },
+      { label: "Answers", href: "/responses", icon: MessageSquareText, needs: "view.answers" },
     ],
   },
   {
     title: "Setup",
     items: [
-      { label: "Prompts", href: "/prompts", icon: ListChecks },
-      { label: "Engines", href: "/engines", icon: Cpu },
-      { label: "Settings", href: "/settings", icon: Settings },
+      { label: "Prompts", href: "/prompts", icon: ListChecks, needs: "view.insights" },
+      { label: "Engines", href: "/engines", icon: Cpu, needs: "view.engines" },
+      { label: "Settings", href: "/settings", icon: Settings, needs: "settings.manage" },
+      { label: "People", href: "/team", icon: UserCog, needs: "team.manage" },
     ],
   },
 ];
@@ -47,9 +51,12 @@ function PendingBar() {
 const NEEDS_CLIENT = new Set(["/", "/visibility", "/opportunities", "/citations", "/responses", "/prompts"]);
 
 function NavLinks({ pathname, onNavigate, hasClient }: { pathname: string; onNavigate?: () => void; hasClient: boolean }) {
+  const permissions = useViewer()?.permissions ?? [];
+  // Pages the role does not open are left out, and so is a group with none left
+  const groups = navigationGroups.map((g) => ({ ...g, items: g.items.filter((i) => permissions.includes(i.needs)) })).filter((g) => g.items.length);
   return (
     <div className="space-y-5">
-      {!hasClient && (
+      {!hasClient && permissions.includes("clients.manage") && (
         <p className="rounded-lg bg-zinc-100 px-2.5 py-2 text-xs text-zinc-600">
           Add your first client to open these pages.{" "}
           <Link href="/setup" onClick={onNavigate} className="font-medium text-accent-700 hover:underline">
@@ -57,7 +64,7 @@ function NavLinks({ pathname, onNavigate, hasClient }: { pathname: string; onNav
           </Link>
         </p>
       )}
-      {navigationGroups.map((group) => (
+      {groups.map((group) => (
         <div key={group.title}>
           <div className="px-2.5 pb-1.5 text-xs font-medium text-zinc-500">{group.title}</div>
           <ul className="space-y-0.5">
@@ -121,6 +128,7 @@ export function Navigation({
   mobileActions?: React.ReactNode;
 }) {
   const pathname = usePathname();
+  const viewer = useViewer();
   const [mobileOpen, setMobileOpen] = useState(false);
   const closeRef = useRef<HTMLButtonElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
@@ -165,7 +173,14 @@ export function Navigation({
 
   const footer = (
     <div className="flex items-center justify-between px-2.5 text-xs text-zinc-500">
-      <span>Self-hosted · MIT</span>
+      {viewer && viewer.email !== "this computer" ? (
+        <span className="min-w-0">
+          <span className="block truncate font-medium text-zinc-700">{viewer.name}</span>
+          <span className="block truncate">{ROLES[viewer.role].label}</span>
+        </span>
+      ) : (
+        <span>Self-hosted · MIT</span>
+      )}
       <a
         href="https://github.com/IliasSami/prism-geo"
         target="_blank"

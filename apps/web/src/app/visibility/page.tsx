@@ -1,4 +1,5 @@
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
+import { requirePage } from "@/lib/team/page";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -6,6 +7,7 @@ import { ArrowRight, BarChart3, ChevronRight } from "lucide-react";
 import { buildReport, type EntityRow, type PromptRow } from "@/lib/report";
 import { Badge, Card, CardHeader, LinkButton, PageHeader, Table, td, th, cn, engineLabel, meterScale, plural, type Tone } from "@/components/ui";
 import { LastAuditFailed, NoAnswers, Pager, RateMeter, RateText, ScaleNote, SegmentLinks } from "@/components/insights/parts";
+import { Can, CanLink } from "@/components/team/Access";
 import { trackedCompetitors } from "@/components/insights/data";
 import { getLatestAudit } from "@/components/insights/engine-state";
 
@@ -89,6 +91,7 @@ function CompanyTable({ entities, brandDomainNote }: { entities: EntityRow[]; br
  * question. Headline rates use unbranded questions only.
  */
 export default async function VisibilityPage({ searchParams }: { searchParams: Promise<{ engine?: string; page?: string }> }) {
+  await requirePage("view.summary");
   const params = await searchParams;
   const brand = await activeBrandFromCookies();
   if (!brand) redirect("/setup");
@@ -105,9 +108,11 @@ export default async function VisibilityPage({ searchParams }: { searchParams: P
             title="Tracked companies"
             description={tracked.length ? `${plural(tracked.length, "competitor")} will be compared with ${brand.name}` : "No competitors yet"}
             actions={
-              <LinkButton href="/settings?tab=competitors" size="sm">
-                Edit competitors
-              </LinkButton>
+              <Can do="tracking.manage">
+                <LinkButton href="/settings?tab=competitors" size="sm">
+                  Edit competitors
+                </LinkButton>
+              </Can>
             }
           />
           {tracked.length > 0 && (
@@ -151,9 +156,11 @@ export default async function VisibilityPage({ searchParams }: { searchParams: P
         title="Competitors"
         description={`Share of ${plural(answers, "unbranded answer")}${engine === "all" ? "" : ` from ${engineLabel(engine)}`} naming each company. Ranges are 95% likely intervals.`}
         actions={
-          <LinkButton href="/settings?tab=competitors" variant="secondary" size="sm">
-            Manage competitors
-          </LinkButton>
+          <Can do="tracking.manage">
+            <LinkButton href="/settings?tab=competitors" variant="secondary" size="sm">
+              Manage competitors
+            </LinkButton>
+          </Can>
         }
       />
 
@@ -220,9 +227,11 @@ export default async function VisibilityPage({ searchParams }: { searchParams: P
           title="By question"
           description="Who gets named for each unbranded buyer question, across all engines"
           actions={
-            <Link href="/opportunities" className="tap-target inline-flex h-9 items-center gap-1 text-sm font-medium text-accent-700 hover:text-accent-800">
-              Gaps <ArrowRight className="h-4 w-4" aria-hidden />
-            </Link>
+            <Can do="view.insights">
+              <Link href="/opportunities" className="tap-target inline-flex h-9 items-center gap-1 text-sm font-medium text-accent-700 hover:text-accent-800">
+                Gaps <ArrowRight className="h-4 w-4" aria-hidden />
+              </Link>
+            </Can>
           }
         />
         {organic.length === 0 ? (
@@ -280,9 +289,9 @@ export default async function VisibilityPage({ searchParams }: { searchParams: P
               {branded.map((p) => (
                 <tr key={p.id} className="transition-colors hover:bg-zinc-50">
                   <td className={cn(td, "min-w-[220px] max-w-md")}>
-                    <Link href={`/responses?q=${encodeURIComponent(p.text)}`} className="inline-flex min-h-9 items-center text-zinc-900 hover:text-accent-700">
+                    <CanLink do="view.answers" href={`/responses?q=${encodeURIComponent(p.text)}`} className="inline-flex min-h-9 items-center text-zinc-900 hover:text-accent-700">
                       {p.text}
-                    </Link>
+                    </CanLink>
                     {!p.active && <div className="mt-0.5 text-xs text-zinc-500">paused</div>}
                   </td>
                   <td className={cn(td, "whitespace-nowrap tabular text-zinc-500")}>

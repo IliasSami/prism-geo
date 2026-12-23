@@ -2,7 +2,7 @@ import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import { getRawDb, getDbPath, getActiveBrand, getAllBrands, getSettings, loadReportInput, type BrandRecord, type ReportInputRows } from "@prismgeo/db";
-import { buildVisibilityReport, ENGINE_IDS, normalizeCompetitorDomain } from "@prismgeo/core";
+import { buildVisibilityReport, ENGINE_IDS, normalizeCompetitorDomain, type Permission } from "@prismgeo/core";
 import crypto from "node:crypto";
 import pkg from "../package.json";
 import { MAX_ROWS, runGuardedQuery } from "./sql";
@@ -87,7 +87,36 @@ export interface StartCrawlArgs {
   promptLimit?: number;
 }
 
+/** What a person's role must allow before their connection offers a tool. Every tool is listed. */
+export const TOOL_PERMISSIONS: Record<string, Permission> = {
+  get_workspace_overview: "view.summary",
+  get_visibility_report: "view.insights",
+  list_runs: "view.answers",
+  get_run: "view.answers",
+  get_crawl_status: "view.engines",
+  start_crawl: "crawl.run",
+  get_search_location: "view.engines",
+  calibrate_location: "settings.manage",
+  list_prompts: "view.insights",
+  add_prompts: "tracking.manage",
+  set_prompt_active: "tracking.manage",
+  add_competitor: "tracking.manage",
+  // Free SQL reads whole tables, so it is an export
+  query_database: "data.export",
+  describe_database: "data.export",
+};
+
+/** Limits of the person connected. Without it (stdio, the connector token) everything is allowed. */
+export interface McpAccess {
+  can: (permission: Permission) => boolean;
+  /** Clients the person may see; null = all. */
+  brandIds: string[] | null;
+}
+
 export interface PrismMcpOptions {
+  access?: McpAccess;
+  /** Called after a tool that changes something was used, for the activity log. */
+  onChange?: (tool: string, brandId: string | null, ok: boolean) => void;
   /**
    * Starts a crawl in this process. The web app's /api/mcp route passes it, so start_crawl acts on
    * the server that received the call. Without it (the stdio connector), start_crawl posts to the
@@ -101,12 +130,6 @@ type Row = Record<string, any>;
 
 const json = (value: unknown) => ({ content: [{ type: "text" as const, text: JSON.stringify(value, null, 2) }] });
 const fail = (message: string) => ({ content: [{ type: "text" as const, text: message }], isError: true });
-
-function resolveBrand(brandId?: string): BrandRecord {
-  const brand = brandId ? getAllBrands().find((b) => b.id === brandId || b.slug === brandId) : getActiveBrand();
-  if (!brand) throw new Error(brandId ? `No brand with id or slug "${brandId}"` : "No active brand. Run the PrismGEO setup wizard first.");
-  return brand;
-}
 
 const all = (sql: string, ...params: SQLInputValue[]) => getRawDb().prepare(sql).all(...params) as Row[];
 const get = (sql: string, ...params: SQLInputValue[]) => getRawDb().prepare(sql).get(...params) as Row | undefined;
@@ -144,7 +167,36 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     }
   );
 
-  server.registerTool(
+  const { access } = options;
+  const brands = () => getAllBrands().filter((b) => !access?.brandIds || access.brandIds.includes(b.id));
+  const activeBrand = () => brands().find((b) => b.id === getActiveBrand()?.id) ?? (access?.brandIds ? brands()[0] : undefined);
+  const resolveBrand = (brandId?: string): BrandRecord => {
+    const brand = brandId ? brands().find((b) => b.id === brandId || b.slug === brandId) : activeBrand();
+    if (!brand) throw new Error(brandId ? `No brand with id or slug "${brandId}"` : "No active brand. Run the PrismGEO setup wizard first.");
+    return brand;
+  };
+
+  /** Registers a tool only when the person's role allows it, so a tool they may not use is never offered. */
+  const tool = ((name: string, config: { annotations?: { readOnlyHint?: boolean } }, handler: (...args: unknown[]) => Promise<{ isError?: boolean }>) => {
+    const needs = TOOL_PERMISSIONS[name];
+    if (!needs) throw new Error(`MCP tool ${name} has no entry in TOOL_PERMISSIONS`);
+    if (access && !access.can(needs)) return;
+    // SQL cannot be limited to some clients, so people limited to some do not get it
+    if (access?.brandIds && needs === "data.export") return;
+    const run =
+      config.annotations?.readOnlyHint || !options.onChange
+        ? handler
+        : async (...args: unknown[]) => {
+            const asked = (args[0] as { brand_id?: string } | undefined)?.brand_id;
+            const brandId = (asked ? brands().find((b) => b.id === asked || b.slug === asked) : activeBrand())?.id ?? null;
+            const result = await handler(...args);
+            options.onChange!(name, brandId, !result.isError);
+            return result;
+          };
+    server.registerTool(name, config as never, run as never);
+  }) as unknown as McpServer["registerTool"];
+
+  tool(
     "get_workspace_overview",
     {
       title: "Workspace overview",
@@ -156,7 +208,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
       const brand = resolveBrand(brand_id);
       const keys = getSettings<Record<string, string>>("byok_api_keys", {});
       return json({
-        brands: getAllBrands().map((b) => ({ id: b.id, slug: b.slug, name: b.name, domain: b.domain, active: b.id === getActiveBrand()?.id })),
+        brands: brands().map((b) => ({ id: b.id, slug: b.slug, name: b.name, domain: b.domain, active: b.id === activeBrand()?.id })),
         brand: {
           id: brand.id,
           name: brand.name,
@@ -173,8 +225,13 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
           aliases: JSON.parse(c.aliases_json || "[]"),
         })),
         prompts: get("SELECT COUNT(*) AS total, SUM(CASE WHEN active = 1 THEN 1 ELSE 0 END) AS active FROM prompts WHERE brand_id = ?", brand.id),
-        engineSettings: getSettings("engine_settings", {}),
-        apiKeysSaved: Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, Boolean(v)])),
+        // How engines are reached and which keys exist is for whoever manages the settings
+        ...(!access || access.can("settings.manage")
+          ? {
+              engineSettings: getSettings("engine_settings", {}),
+              apiKeysSaved: Object.fromEntries(Object.entries(keys).map(([k, v]) => [k, Boolean(v)])),
+            }
+          : {}),
         recentBatches: all(
           "SELECT id, status, sample_size, total_runs, completed_runs, failed_runs, current_prompt AS summary, created_at, finished_at FROM crawl_batches WHERE brand_id = ? ORDER BY created_at DESC LIMIT 5",
           brand.id
@@ -183,7 +240,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     }
   );
 
-  server.registerTool(
+  tool(
     "get_visibility_report",
     {
       title: "Visibility report",
@@ -283,7 +340,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     }
   );
 
-  server.registerTool(
+  tool(
     "list_runs",
     {
       title: "List captured answers",
@@ -332,7 +389,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     }
   );
 
-  server.registerTool(
+  tool(
     "get_run",
     {
       title: "Get one answer",
@@ -366,7 +423,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     }
   );
 
-  server.registerTool(
+  tool(
     "get_crawl_status",
     {
       title: "Crawl status",
@@ -401,7 +458,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     }
   );
 
-  server.registerTool(
+  tool(
     "start_crawl",
     {
       title: "Start a crawl",
@@ -462,7 +519,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     }
   );
 
-  server.registerTool(
+  tool(
     "get_search_location",
     {
       title: "Search location",
@@ -484,7 +541,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     }
   );
 
-  server.registerTool(
+  tool(
     "calibrate_location",
     {
       title: "Calibrate Google's location signal",
@@ -505,7 +562,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     }
   );
 
-  server.registerTool(
+  tool(
     "list_prompts",
     {
       title: "List prompts",
@@ -524,7 +581,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     }
   );
 
-  server.registerTool(
+  tool(
     "add_prompts",
     {
       title: "Add prompts",
@@ -569,7 +626,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     }
   );
 
-  server.registerTool(
+  tool(
     "set_prompt_active",
     {
       title: "Pause or resume a prompt",
@@ -584,7 +641,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     }
   );
 
-  server.registerTool(
+  tool(
     "add_competitor",
     {
       title: "Add competitor",
@@ -612,7 +669,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     }
   );
 
-  server.registerTool(
+  tool(
     "query_database",
     {
       title: "Read-only SQL",
@@ -635,7 +692,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     }
   );
 
-  server.registerTool(
+  tool(
     "describe_database",
     {
       title: "Describe database",

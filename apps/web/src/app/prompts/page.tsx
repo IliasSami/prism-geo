@@ -1,5 +1,6 @@
 import { db, schema, eq, getRawDb } from "@prismgeo/db";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
+import { requirePage } from "@/lib/team/page";
 import { Compass } from "lucide-react";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
@@ -11,6 +12,7 @@ export const dynamic = "force-dynamic";
 export const metadata: Metadata = { title: "Prompts" };
 
 export default async function PromptsPage({ searchParams }: { searchParams: Promise<{ review?: string }> }) {
+  await requirePage("view.insights");
   const params = await searchParams;
   const brand = await activeBrandFromCookies();
   // Without a workspace there is nothing to show (and unscoped queries would mix brands)

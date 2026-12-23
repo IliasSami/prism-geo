@@ -4,6 +4,7 @@ import { useState, useEffect, useRef } from "react";
 import { ChevronDown, Plus, Check, Loader2 } from "lucide-react";
 import Link from "next/link";
 import { NOT_RUNNING } from "./request";
+import { Can } from "./team/Access";
 
 interface BrandItem {
   id: string;
@@ -215,6 +216,7 @@ export function BrandSwitcher({
               );
             })}
           </div>
+          <Can do="clients.manage">
           <div className="mt-1 border-t border-zinc-100 pt-1">
             <Link
               href="/setup"
@@ -228,6 +230,7 @@ export function BrandSwitcher({
               Add a client
             </Link>
           </div>
+          </Can>
         </div>
       )}
     </div>

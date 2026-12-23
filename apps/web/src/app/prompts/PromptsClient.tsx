@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { Check, ChevronLeft, ChevronRight, Lock, PauseCircle, Pencil, PlayCircle, Plus, Search, Trash2, X } from "lucide-react";
 import { Badge, Button, Card, IconButton, Notice, cn, inputClass, textareaClass } from "@/components/ui";
 import { OfflineError, request } from "@/components/request";
+import { useCan } from "@/components/team/Access";
 import { LIMITS, questionLines, tooLongMessage } from "@/app/api/_lib/limits";
 
 interface PromptItem {
@@ -48,6 +49,7 @@ export function PromptsClient({ prompts, addOnly = false, brandId }: { prompts: 
   // Every write names the client this page shows, so another tab switching clients can't redirect it
   const call = (method: Method, body: object) => callApi(method, brandId ? { ...body, brandId } : body);
   const router = useRouter();
+  const mayEdit = useCan("tracking.manage");
   const [searchQuery, setSearchQuery] = useState("");
   const [intent, setIntent] = useState("all");
   const [persona, setPersona] = useState("all");
@@ -245,10 +247,10 @@ export function PromptsClient({ prompts, addOnly = false, brandId }: { prompts: 
     </Button>
   );
 
-  if (addOnly) return addPanel;
+  if (addOnly) return mayEdit ? addPanel : null;
 
   const rowActions = (p: PromptItem) =>
-    editing?.id === p.id ? (
+    !mayEdit ? null : editing?.id === p.id ? (
       <>
         <IconButton aria-label="Save prompt" tone="success" onClick={saveEdit} disabled={busy !== null || editing.queryText.trim().length < LIMITS.promptMin}>
           <Check className="h-4 w-4" />
@@ -324,7 +326,7 @@ export function PromptsClient({ prompts, addOnly = false, brandId }: { prompts: 
   const statusCell = (p: PromptItem) => (p.active ? null : <Badge tone="warning">Paused</Badge>);
 
   /** Checkbox with a 24px+ hit area (44px on touch screens). */
-  const check = (p: PromptItem) => (
+  const check = (p: PromptItem) => mayEdit && (
     <label className="-m-2 inline-flex cursor-pointer items-center justify-center p-2 tap-target">
       <input type="checkbox" aria-label={`Select prompt: ${p.queryText}`} checked={selected.has(p.id)} onChange={() => toggle(p.id)} className="h-5 w-5 accent-accent-600" />
     </label>
@@ -337,7 +339,7 @@ export function PromptsClient({ prompts, addOnly = false, brandId }: { prompts: 
         <p className="text-base text-zinc-600 tabular">
           <span className="font-semibold text-zinc-900">{prompts.length}</span> prompts · {activeCount} active · {prompts.length - activeCount} paused
         </p>
-        {!adding && addPanel}
+        {!adding && mayEdit && addPanel}
       </div>
       {adding && addPanel}
 
@@ -434,9 +436,11 @@ export function PromptsClient({ prompts, addOnly = false, brandId }: { prompts: 
               <thead>
                 <tr className="border-b border-zinc-200 bg-zinc-50/80 text-xs font-medium text-zinc-500">
                   <th className="w-12 px-4 py-2.5">
-                    <label className="-m-2 inline-flex cursor-pointer p-2">
-                      <input type="checkbox" aria-label="Select all prompts on this page" checked={allVisibleSelected} onChange={toggleVisible} className="h-5 w-5 accent-accent-600" />
-                    </label>
+                    {mayEdit && (
+                      <label className="-m-2 inline-flex cursor-pointer p-2">
+                        <input type="checkbox" aria-label="Select all prompts on this page" checked={allVisibleSelected} onChange={toggleVisible} className="h-5 w-5 accent-accent-600" />
+                      </label>
+                    )}
                   </th>
                   <th className="px-2 py-2.5">Prompt</th>
                   {(showIntent || showPersona || prompts.some((p) => p.intentType === "direct")) && <th className="w-44 px-4 py-2.5">{showIntent ? "Intent" : ""}</th>}
@@ -469,12 +473,12 @@ export function PromptsClient({ prompts, addOnly = false, brandId }: { prompts: 
             </table>
 
             {/* Mobile cards */}
-            <div className="flex items-center gap-3 border-b border-zinc-100 px-4 py-1 md:hidden">
+            {mayEdit && <div className="flex items-center gap-3 border-b border-zinc-100 px-4 py-1 md:hidden">
               <label className="-ml-2 inline-flex min-h-11 cursor-pointer items-center gap-3 px-2 text-sm font-medium text-zinc-700">
                 <input type="checkbox" checked={allVisibleSelected} onChange={toggleVisible} className="h-5 w-5 accent-accent-600" />
                 Select all {visible.length} on this page
               </label>
-            </div>
+            </div>}
             <ul className="divide-y divide-zinc-100 md:hidden">
               {visible.map((p) => (
                 <li key={p.id} className={cn("space-y-2 p-4", selected.has(p.id) && "bg-accent-50/40", busy === p.id && "opacity-60")}>

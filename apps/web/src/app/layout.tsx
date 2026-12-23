@@ -9,6 +9,9 @@ import { getRawDb } from "@prismgeo/db";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
 import { engineSummary, getEngineViews, getLatestAudit } from "@/components/insights/engine-state";
 import { formatWhen } from "@/components/ui";
+import { AccessProvider, Can, PreviewBar, type Viewer } from "@/components/team/Access";
+import { permissionsOf } from "@/lib/team/actor";
+import { pageActor } from "@/lib/team/page";
 
 export const dynamic = "force-dynamic";
 
@@ -37,6 +40,20 @@ export const viewport: Viewport = { width: "device-width", initialScale: 1, them
 const DOT: Record<string, string> = { success: "bg-emerald-500", warning: "bg-amber-500", danger: "bg-red-500", neutral: "bg-zinc-400" };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
+  const actor = await pageActor();
+  if (!actor) {
+    // Nobody allowed is signed in: no menu, no client name. Each page refuses by itself too.
+    return (
+      <html lang="en">
+        <body className="min-h-screen">
+          <main id="main" className="mx-auto w-full max-w-2xl px-4 py-16">
+            {children}
+          </main>
+        </body>
+      </html>
+    );
+  }
+  const viewer: Viewer = { name: actor.name, email: actor.email, role: actor.role, previewing: actor.role !== actor.realRole, permissions: permissionsOf(actor) };
   const brand = await activeBrandFromCookies();
   const activePromptCount = brand
     ? Number((getRawDb().prepare("SELECT COUNT(*) AS n FROM prompts WHERE brand_id = ? AND active = 1").get(brand.id) as { n: number }).n)
@@ -64,6 +81,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[200] focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:shadow-pop">
           Skip to content
         </a>
+        <AccessProvider viewer={viewer}>
         <AuditProvider brandId={brand?.id} brandName={brand?.name} totalPrompts={activePromptCount} engines={engineOptions}>
           <Navigation
             brandId={brand?.id}
@@ -71,7 +89,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             brandDomain={brand?.domain}
             mobileActions={
               <div className="flex items-center gap-1">
-                <ActionBell compact />
+                <Can do="settings.manage">
+                  <ActionBell compact />
+                </Can>
                 {brand && (
                   <HideOn prefix="/setup">
                     <AuditTrigger compact />
@@ -82,6 +102,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
           />
 
           <div className="flex min-w-0 flex-1 flex-col">
+            <PreviewBar />
             <header className="sticky top-0 z-30 hidden h-14 shrink-0 items-center justify-between gap-4 border-b border-zinc-200 bg-zinc-50/80 px-6 backdrop-blur md:flex">
               <div className="min-w-0 truncate text-sm text-zinc-500 tabular">
                 {brand ? (
@@ -94,19 +115,23 @@ export default async function RootLayout({ children }: { children: React.ReactNo
                 )}
               </div>
               <div className="flex items-center gap-2">
-                <ActionBell />
+                <Can do="settings.manage">
+                  <ActionBell />
+                </Can>
                 {brand && (
                   <HideOn prefix="/setup">
                     <div className="flex items-center gap-2">
-                      <Link
-                        href={summary.href}
-                        className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-700 shadow-sm transition hover:border-zinc-400"
-                        title={summary.title}
-                        aria-label={`Engines: ${summary.text}. ${summary.href.startsWith("/settings") ? "Open Settings, Engines & access" : "Open the Engines page"}`}
-                      >
-                        <span className={`h-2 w-2 rounded-full ${DOT[summary.tone] || DOT.neutral}`} aria-hidden />
-                        <span className="tabular">{summary.text}</span>
-                      </Link>
+                      <Can do="view.engines">
+                        <Link
+                          href={summary.href.startsWith("/settings") && !viewer.permissions.includes("settings.manage") ? "/engines" : summary.href}
+                          className="inline-flex h-9 shrink-0 items-center gap-2 whitespace-nowrap rounded-lg border border-zinc-300 bg-white px-3 text-sm text-zinc-700 shadow-sm transition hover:border-zinc-400"
+                          title={summary.title}
+                          aria-label={`Engines: ${summary.text}. ${summary.href.startsWith("/settings") ? "Open Settings, Engines & access" : "Open the Engines page"}`}
+                        >
+                          <span className={`h-2 w-2 rounded-full ${DOT[summary.tone] || DOT.neutral}`} aria-hidden />
+                          <span className="tabular">{summary.text}</span>
+                        </Link>
+                      </Can>
                       <AuditTrigger />
                     </div>
                   </HideOn>
@@ -119,6 +144,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
             </main>
           </div>
         </AuditProvider>
+        </AccessProvider>
       </body>
     </html>
   );

@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { getRawDb } from "@prismgeo/db";
 import { closeStaleBatches, engineRemedy } from "@prismgeo/crawler";
 import { route } from "../../_lib/http";
-import { brandFromRequest, resolveBrand } from "../../_lib/brand";
+import { brandFromRequest, findBrand, resolveBrand } from "../../_lib/brand";
 
 export const dynamic = "force-dynamic";
 
@@ -45,7 +45,7 @@ export const GET = route("crawl/status", async (request: Request) => {
   let batch: BatchRow | undefined;
   if (batchId) {
     batch = sqlite.prepare("SELECT * FROM crawl_batches WHERE id = ?").get(batchId) as BatchRow | undefined;
-    if (!batch) return NextResponse.json({ error: "No audit with that id" }, { status: 404 });
+    if (!batch || !findBrand(batch.brand_id)) return NextResponse.json({ error: "No audit with that id" }, { status: 404 });
   } else if (targetBrandId) {
     // The running batch for this brand, else its latest batch
     batch = (sqlite

@@ -6,6 +6,7 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 
 ### New
 
+- **Team login, roles and an activity log.** With Cloudflare Access in front (`PRISMGEO_ACCESS_TEAM_DOMAIN`, `PRISMGEO_ACCESS_AUD`), several people can share one PrismGEO. The new **People** page gives each person one of eight roles and, optionally, only some clients; an admin can preview any role. The server checks the role on every page, API route and MCP tool, and changes, exports and refused attempts are logged. Without these variables PrismGEO stays a single-user app with no login. People are kept in `data/team.db`; the main database is unchanged.
 - **A monthly limit for SerpApi.** **Settings → Schedule → Spending → SerpApi searches, at most per month** caps searches across all pooled keys for the calendar month (0 = no limit). What is left is spread evenly over the days left, so the month never runs short; the dashboard shows today's share.
 - **Per-engine routes in Hybrid mode.** Under the mode cards: **Use keys first for** sends chosen engines to their key routes (free quotas, then paid within the daily limit) before the browser; **Browser only for** keeps chosen engines in the browser and never spends a key on them. Useful to keep one capture method per engine across a reporting period.
 

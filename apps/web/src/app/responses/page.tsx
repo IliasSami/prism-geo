@@ -1,6 +1,7 @@
 import { ENGINE_IDS } from "@prismgeo/core";
 import { getRawDb } from "@prismgeo/db";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
+import { requirePage } from "@/lib/team/page";
 import { MessageSquare } from "lucide-react";
 import type { Metadata } from "next";
 import { PageHeader } from "@/components/ui";
@@ -20,6 +21,7 @@ export default async function ResponsesPage({
 }: {
   searchParams: Promise<{ engine?: string; q?: string; page?: string }>;
 }) {
+  await requirePage("view.answers");
   const params = await searchParams;
   const brand = await activeBrandFromCookies();
   // Without a workspace there is nothing to show (and unscoped queries would mix brands)

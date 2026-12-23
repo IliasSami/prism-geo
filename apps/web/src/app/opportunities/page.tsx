@@ -1,4 +1,5 @@
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
+import { requirePage } from "@/lib/team/page";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import type { Metadata } from "next";
@@ -25,6 +26,7 @@ const COLS = "lg:grid lg:grid-cols-[minmax(14rem,1fr)_180px_120px_80px] lg:items
  * next steps drawn from what the engines actually named and cited when answering it.
  */
 export default async function OpportunitiesPage({ searchParams }: { searchParams: Promise<{ priority?: string; page?: string }> }) {
+  await requirePage("view.insights");
   const params = await searchParams;
   const brand = await activeBrandFromCookies();
   if (!brand) redirect("/setup");

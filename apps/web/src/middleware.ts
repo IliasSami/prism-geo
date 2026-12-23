@@ -1,7 +1,8 @@
 import { NextResponse, type NextRequest } from "next/server";
 
 /**
- * Request protection for a dashboard that has no login.
+ * Request protection that applies with and without team login (who may do what is decided in
+ * app/api/_lib/http and lib/team, not here).
  *
  * 1. Host allowlist (every page, API route and /_next/image): a site using DNS rebinding can make
  *    its own domain resolve to 127.0.0.1, so its requests arrive with Origin and Host both set to

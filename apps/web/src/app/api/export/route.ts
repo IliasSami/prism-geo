@@ -1,10 +1,11 @@
 import { NextResponse } from "next/server";
 import { getRawDb } from "@prismgeo/db";
 import { renderReportMarkdown } from "@prismgeo/core";
-import { buildReport } from "@/lib/report";
+import { buildReport } from "../../../lib/report";
 import { jsonError, route } from "../_lib/http";
 import { resolveBrand } from "../_lib/brand";
 import { sanitizeCsvCell } from "../_lib/csv";
+import { can, currentActor } from "../../../lib/team/actor";
 
 export const dynamic = "force-dynamic";
 
@@ -58,6 +59,9 @@ export const GET = route("export", async (request: Request) => {
       400
     );
   }
+
+  // Raw data needs its own permission; the summary report does not
+  if (type !== "report" && !can(currentActor() ?? null, "data.export")) return jsonError("Your role does not allow exporting data. Ask an admin if you need it.", 403);
 
   const resolved = resolveBrand(request, searchParams.get("brandId"));
   if (!resolved.ok) return resolved.response;

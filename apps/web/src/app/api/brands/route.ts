@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getAllBrands, getActiveBrand, createBrand, setActiveBrand, getRawDb } from "@prismgeo/db";
+import { getActiveBrand, createBrand, setActiveBrand, getRawDb } from "@prismgeo/db";
 import { closeStaleBatches } from "@prismgeo/crawler";
 import { jsonError, parseBody, route } from "../_lib/http";
-import { brandFromRequest, findBrand, setActiveBrandCookie } from "../_lib/brand";
+import { brandFromRequest, findBrand, setActiveBrandCookie, visibleBrands } from "../_lib/brand";
+import { currentActor, noteBrand } from "../../../lib/team/actor";
 import { LIMITS, categorySchema, domainSchema, idSchema, nameSchema, stringListSchema } from "../_lib/validate";
 
 export const dynamic = "force-dynamic";
@@ -46,7 +47,7 @@ function domainTaken(domain: string, exceptId?: string): boolean {
 
 /** Every client, plus the one this browser has selected. */
 export const GET = route("brands GET", async (request: Request) => {
-  const brands = getAllBrands();
+  const brands = visibleBrands();
   const activeBrand = brandFromRequest(request) ?? brands[0] ?? null;
   return NextResponse.json({ brands, activeBrandId: activeBrand?.id ?? null, activeBrand });
 });
@@ -67,7 +68,7 @@ export const POST = route("brands POST", async (request: Request) => {
 
   const response = NextResponse.json({ success: true, brand: findBrand(brand.id) ?? brand, ...(notStored.length ? { notStored } : {}) });
   if (setActive !== false) {
-    setActiveBrand(brand.id);
+    if (currentActor()?.kind === "owner") setActiveBrand(brand.id);
     setActiveBrandCookie(response, brand.id, request);
   }
   return response;
@@ -79,6 +80,7 @@ export const PATCH = route("brands PATCH", async (request: Request) => {
   if (!parsed.ok) return parsed.response;
   const { id, name, domain, description, aliases, valueProps, category } = parsed.data;
   const current = findBrand(id);
+  noteBrand(id);
   if (!current || current.id !== id) return jsonError("That client does not exist (it may have been deleted)", 404);
   if (domain && domainTaken(domain, id)) return jsonError(`Another client already uses the domain ${domain}`, 409);
 
@@ -117,6 +119,7 @@ export const DELETE = route("brands DELETE", async (request: Request) => {
   if (brandFromRequest(request)?.id === id || getActiveBrand()?.id === id) {
     return jsonError("Switch to another client before deleting this one", 409);
   }
+  noteBrand(id);
   // A batch left 'running' by a stopped process must not block the delete
   closeStaleBatches();
   const sqlite = getRawDb();

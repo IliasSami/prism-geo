@@ -7,6 +7,7 @@ import Link from "next/link";
 import { Play, X, Check, AlertTriangle, Loader2, Info } from "lucide-react";
 import { Button, Badge, Dot, cn, engineLabel, buttonClass, type Tone } from "./ui";
 import { auditOutcome, issueLine, isRealOutcome, type EngineState, type Issue } from "./engine-copy";
+import { useCan } from "@/components/team/Access";
 import { NOT_RUNNING } from "./request";
 
 /** Engine status as shown everywhere else (components/insights/engine-state.ts). */
@@ -90,6 +91,7 @@ export function useAudit() {
 /** The header / mobile-bar trigger. */
 export function AuditTrigger({ compact = false }: { compact?: boolean }) {
   const { openAudit, available } = useAudit();
+  if (!useCan("crawl.run")) return null;
   return compact ? (
     <button
       type="button"
@@ -112,7 +114,8 @@ export function AuditTrigger({ compact = false }: { compact?: boolean }) {
 /** A call to action for empty states. */
 export function RunAuditButton({ label = "Run an audit", variant = "primary" }: { label?: string; variant?: "primary" | "secondary" }) {
   const { openAudit, available, enginesOff } = useAudit();
-  if (!available) return null;
+  const allowed = useCan("crawl.run");
+  if (!available || !allowed) return null;
   if (enginesOff)
     return (
       <Link href="/settings?tab=engines" className={buttonClass(variant, "md")}>
@@ -156,7 +159,8 @@ export function AuditProvider({
   const [submitting, setSubmitting] = useState(false);
   const dialogRef = useRef<HTMLDivElement>(null);
   const opener = useRef<HTMLElement | null>(null);
-  const available = Boolean(brandId);
+  const allowed = useCan("crawl.run");
+  const available = Boolean(brandId) && allowed;
   const enginesOff = engines.length > 0 && engines.every((e) => !e.enabled);
   // Per engine, the active questions it has never answered (for "Unanswered"); null until loaded
   const [gaps, setGaps] = useState<Record<string, number> | null>(null);
@@ -165,11 +169,11 @@ export function AuditProvider({
 
   const openAudit = useCallback(
     (from?: HTMLElement | null) => {
-      if (!brandId) return;
+      if (!brandId || !allowed) return;
       opener.current = from || (document.activeElement as HTMLElement | null);
       setOpen(true);
     },
-    [brandId]
+    [brandId, allowed]
   );
 
   // ?audit=1 on any page opens the dialog once, then the parameter is removed from the URL
