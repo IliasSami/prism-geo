@@ -1,15 +1,16 @@
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
 import { requirePage } from "@/lib/team/page";
-import { ArrowRight, Download, Lightbulb } from "lucide-react";
+import { ArrowRight, Download, Hourglass, Lightbulb } from "lucide-react";
 import Link from "next/link";
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { buildReport, findOpportunities } from "@/lib/report";
-import { Badge, Card, CardHeader, EntityBadge, Notice, PageHeader, Stat, buttonClass, engineLabel, entityOf, formatWhen, meterScale, plural } from "@/components/ui";
+import { Badge, Card, CardHeader, EmptyState, EntityBadge, Notice, PageHeader, Stat, buttonClass, engineLabel, entityOf, formatWhen, meterScale, plural } from "@/components/ui";
 import { can } from "@/lib/team/actor";
 import { Can, CanLink } from "@/components/team/Access";
-import { EngineIssues, FirstRunChecklist, LastAuditFailed, RateMeter, ScaleNote } from "@/components/insights/parts";
-import { setupCounts } from "@/components/insights/data";
+import { EngineIssues, LastAuditFailed, RateMeter, ScaleNote } from "@/components/insights/parts";
+import { SetupSteps } from "@/components/guide/SetupSteps";
+import { Welcome } from "@/components/guide/Welcome";
 import { getEngineViews, getLatestAudit } from "@/components/insights/engine-state";
 
 export const dynamic = "force-dynamic";
@@ -32,7 +33,14 @@ export default async function OverviewPage() {
     return (
       <div className="space-y-6">
         <PageHeader title="Overview" description={`How often AI assistants name and cite ${brand.name}, measured from their real answers.`} />
-        <FirstRunChecklist brandName={brand.name} counts={setupCounts(brand.id)} latest={latest} enginesOff={views.every((v) => !v.enabled)} />
+        <Welcome actor={actor} brandName={brand.name} />
+        {can(actor, "settings.manage") ? (
+          <SetupSteps brand={brand} always />
+        ) : (
+          <Card>
+            <EmptyState icon={<Hourglass className="h-5 w-5" />} title="The first results are not here yet" description={`An admin is setting up ${brand.name}. Results appear on this page as soon as the engines have answered.`} />
+          </Card>
+        )}
         {can(actor, "view.engines") && <EngineIssues views={views} />}
       </div>
     );
@@ -66,6 +74,8 @@ export default async function OverviewPage() {
         }
       />
 
+      <Welcome actor={actor} brandName={brand.name} />
+      {can(actor, "settings.manage") && <SetupSteps brand={brand} />}
       <LastAuditFailed latest={latest} />
       {can(actor, "view.engines") && <EngineIssues views={views} />}
 

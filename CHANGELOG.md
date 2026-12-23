@@ -4,6 +4,22 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 
 ## Unreleased
 
+## 1.0.0-beta.7 (2026-12-24)
+
+### Security
+- **Only company addresses can sign in.** PrismGEO refuses any address that does not end in `PRISMGEO_TEAM_DOMAINS` (default: the domains of `PRISMGEO_ADMIN_EMAILS`), even with a valid pass and an entry under People. Public mail services never count, and with no domain known nobody can sign in. **If your admins sign in with a public mail address, or people come from several domains, set `PRISMGEO_TEAM_DOMAINS` before upgrading.**
+- The Claude setup page no longer offers the shared token for use through the team address, where it never worked.
+
+### Added
+- **Guided setup.** The first client's wizard says what PrismGEO does and asks which country the buyers are in (until now the United States was used without saying so). A checklist on Overview and Today then leads to the first audit and the daily one, and goes away when all is done.
+- **Guide**: every page, the words used and where to start, for the reader's own role. The **?** in the header explains the page you are on. New teammates get a welcome with three first steps.
+
+### Fixed
+- The wizard let you leave "What you do" empty and then refused at the last step without a field to fill in. It now asks there.
+- People without access to settings no longer see setup steps they cannot do.
+- Claude Desktop's settings path is shown for Windows and Linux too, not only for macOS.
+- CI: jobs that GitHub gave up on because no machine was free are started again; a job that really failed never is.
+
 ## 1.0.0-beta.6 (2026-12-24)
 
 ### New

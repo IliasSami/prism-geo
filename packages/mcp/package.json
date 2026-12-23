@@ -1,6 +1,6 @@
 {
   "name": "@prismgeo/mcp",
-  "version": "1.0.0-beta.6",
+  "version": "1.0.0-beta.7",
   "private": true,
   "type": "module",
   "description": "MCP connector that lets Claude (Desktop, Code or claude.ai) read and operate a PrismGEO workspace",
@@ -13,14 +13,14 @@
     "typecheck": "tsc --noEmit -p tsconfig.json"
   },
   "dependencies": {
-    "@modelcontextprotocol/sdk": "^1.32.2",
+    "@modelcontextprotocol/sdk": "^1.32.3",
     "@prismgeo/core": "workspace:*",
     "@prismgeo/db": "workspace:*",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@types/node": "^24.19.4",
-    "tsx": "^4.20.5",
+    "@types/node": "^24.19.5",
+    "tsx": "^4.23.16",
     "typescript": "^5.9.2"
   }
 }

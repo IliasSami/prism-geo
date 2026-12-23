@@ -16,7 +16,7 @@ Free limits when this was written (December 2026, check the current ones): 100,0
 
 You need a Cloudflare account, `cloudflared` and `npx wrangler login`. **Do the login (step 1) first**, so the address is never open.
 
-1. **Address and login.** `npx wrangler pages project create <your-project> --production-branch main`. In Zero Trust → Access → Applications add a self-hosted application for **both** `<your-project>.pages.dev` and `*.<your-project>.pages.dev` (the preview addresses), with a policy that allows your team's e-mail addresses. One-time PIN works without any identity provider. Note the application's audience tag and your team domain.
+1. **Address and login.** `npx wrangler pages project create <your-project> --production-branch main`. In Zero Trust → Access → Applications add a self-hosted application for **both** `<your-project>.pages.dev` and `*.<your-project>.pages.dev` (the preview addresses), with an Allow policy: **Include** your team's e-mail addresses, and **Require** *Emails ending in* your company domain, so a private address can never be let in by mistake. One-time PIN works without any identity provider. Note the application's audience tag and your team domain.
 2. **Tunnel and service.** In Zero Trust → Networks create a tunnel and run it with `cloudflared` as a service on the computer. It must use QUIC (outgoing UDP 7844). In Workers → Workers VPC add an HTTP service on that tunnel: host `127.0.0.1`, port `3333`. Note the service id.
 3. **Connector.** Put the service id into `connector/wrangler.jsonc`, then `npx wrangler deploy` in `connector/`.
 4. **Pages.** Put your project's name into `pages/wrangler.jsonc`, then `npx wrangler pages deploy --branch main` in `pages/`. In the project's settings set requests to **fail closed**, so nothing is served without the login check once a daily limit is reached.
@@ -26,6 +26,7 @@ You need a Cloudflare account, `cloudflared` and `npx wrangler login`. **Do the 
    PRISMGEO_URL=https://<your-project>.pages.dev
    PRISMGEO_ACCESS_TEAM_DOMAIN=<team>.cloudflareaccess.com
    PRISMGEO_ACCESS_AUD=<audience tag>
+   PRISMGEO_TEAM_DOMAINS=<your company domain, e.g. example.com>
    ```
 
 6. Open **People** on the computer itself and add everyone with a role. A person needs both: the Access policy and an entry here.
@@ -33,7 +34,8 @@ You need a Cloudflare account, `cloudflared` and `npx wrangler login`. **Do the 
 ## Check it
 
 - In a private window the address shows the Cloudflare login, also `https://anything.<your-project>.pages.dev`.
-- Someone allowed by Access but not in **People** gets "No access".
+- Someone allowed by Access but not in **People** gets "No access", and so does any address outside your company domain.
+- The login page says "a code has been emailed" for every address, but only allowed ones get a code. Seeing that message does not mean the address can sign in.
 - **No code arrives?** Cloudflare sends one only to addresses the Access policy allows, and shows "a code has been emailed" either way. Check the policy first, then spam (sender `noreply@notify.cloudflare.com`). The first e-mails can take several minutes; use the newest code.
 - With PrismGEO stopped, the address says it is not reachable.
 

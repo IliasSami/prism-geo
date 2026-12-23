@@ -15,6 +15,8 @@ interface Member {
   role: Role;
   brandIds: string[] | null;
   active: boolean;
+  /** The address does not end in a company domain, so it cannot sign in. */
+  outsideCompany: boolean;
   lastSeenAt: string | null;
 }
 interface Activity {
@@ -29,6 +31,7 @@ interface Activity {
 }
 interface Data {
   members: Member[];
+  domains: string[];
   activity: Activity[];
   clients: Array<{ id: string; name: string }>;
 }
@@ -119,7 +122,7 @@ export function TeamClient() {
       {message && <Notice tone={message.ok ? "success" : "danger"}>{message.text}</Notice>}
 
       <Card>
-        <CardHeader title="Add a person" description="They sign in with this e-mail address. No password is stored here." />
+        <CardHeader title="Add a person" description={data.domains.length ? `They sign in with their company address, ending in ${data.domains.map((d) => `@${d}`).join(" or ")}. No password is stored here.` : "They sign in with this e-mail address. No password is stored here."} />
         <form
           className="grid gap-4 p-5 md:grid-cols-2 lg:grid-cols-[1fr_1.3fr_1fr_1fr_auto] lg:items-start"
           onSubmit={async (e) => {
@@ -181,7 +184,7 @@ export function TeamClient() {
                     <td className={td}>
                       <div className={cn("font-medium", m.active ? "text-zinc-900" : "text-zinc-500")}>{m.name}</div>
                       <div className="text-sm text-zinc-500">{m.email}</div>
-                      {!m.active && <Badge tone="warning">No access</Badge>}
+                      {!m.active ? <Badge tone="warning">No access</Badge> : m.outsideCompany && <Badge tone="danger">Not a company address: cannot sign in</Badge>}
                     </td>
                     <td className={td}>
                       <select aria-label={`Role of ${m.name}`} className={cn(inputClass, "min-w-36")} value={draft.role} disabled={busy} onChange={(e) => edit({ role: e.target.value as Role })}>

@@ -26,9 +26,39 @@ export function accessConfig(env: Record<string, string | undefined> = process.e
   };
 }
 
+type Env = Record<string, string | undefined>;
+const listOf = (value: string | undefined) => (value || "").split(",").map((v) => v.trim().toLowerCase()).filter(Boolean);
+
+/** Mail services anyone can open an account with: never a company's own domain. */
+const PUBLIC_MAIL = new Set(
+  ("gmail.com googlemail.com outlook.com hotmail.com live.com msn.com yahoo.com ymail.com rocketmail.com icloud.com me.com mac.com aol.com " +
+    "proton.me protonmail.com pm.me gmx.com gmx.net gmx.de web.de mail.com mail.ru yandex.com yandex.ru zoho.com zohomail.com fastmail.com " +
+    "hey.com tutanota.com tuta.com qq.com 163.com 126.com").split(" "),
+);
+
+/** The part after the @, or "" when the address is not one plain address. */
+function domainOf(email: string): string {
+  const parts = email.trim().toLowerCase().split("@");
+  return parts.length === 2 && parts[0] && !/\s/.test(email.trim()) ? parts[1] : "";
+}
+
+/**
+ * The company domains people may sign in from: PRISMGEO_TEAM_DOMAINS, or else the domains of the
+ * admin addresses. Public mail services never count. Empty means nobody can sign in, so a missing
+ * setting closes the team address instead of opening it.
+ */
+export function companyDomains(env: Env = process.env): string[] {
+  const named = listOf(env.PRISMGEO_TEAM_DOMAINS).map((d) => d.replace(/^@/, ""));
+  const domains = named.length ? named : listOf(env.PRISMGEO_ADMIN_EMAILS).map(domainOf);
+  return [...new Set(domains)].filter((d) => /^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z0-9-]{2,}$/.test(d) && !PUBLIC_MAIL.has(d));
+}
+
+/** Whether an address ends in exactly one of the company domains (a subdomain is another domain). */
+export const isCompanyEmail = (email: string, env: Env = process.env): boolean => companyDomains(env).includes(domainOf(email));
+
 /** E-mail addresses that are always admins (for a server without a local screen, such as Docker). */
-export function adminEmails(env: Record<string, string | undefined> = process.env): string[] {
-  return (env.PRISMGEO_ADMIN_EMAILS || "").split(",").map((e) => e.trim().toLowerCase()).filter(Boolean);
+export function adminEmails(env: Env = process.env): string[] {
+  return listOf(env.PRISMGEO_ADMIN_EMAILS).filter((e) => isCompanyEmail(e, env));
 }
 
 /** Set by the team address (deploy/team-gateway) on every request it passes on. */

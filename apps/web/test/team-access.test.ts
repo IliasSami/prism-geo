@@ -142,6 +142,51 @@ test("only a genuine, current pass for this app is accepted", async () => {
   assert.equal((await who(await pass("root@northwind.test")))?.role, "admin", "listed in PRISMGEO_ADMIN_EMAILS");
 });
 
+test("only addresses that end in the company domain can sign in", async () => {
+  const domains = (named: string | undefined, admins?: string) => access.companyDomains({ PRISMGEO_TEAM_DOMAINS: named, PRISMGEO_ADMIN_EMAILS: admins });
+  assert.deepEqual(domains("Northwind.test, @partner.test"), ["northwind.test", "partner.test"]);
+  assert.deepEqual(domains(undefined, "a@northwind.test,b@northwind.test"), ["northwind.test"], "from the admins when nothing is named");
+  assert.deepEqual(domains("partner.test", "a@northwind.test"), ["partner.test"], "a named list replaces the admins' domains");
+  assert.deepEqual(domains("gmail.com", "me@outlook.com"), [], "public mail services are never a company");
+  assert.deepEqual(domains(undefined, "me@gmail.com"), []);
+  assert.deepEqual(domains("*,com,.test,@"), [], "nothing that would match everyone");
+  assert.deepEqual(access.adminEmails({ PRISMGEO_TEAM_DOMAINS: "northwind.test", PRISMGEO_ADMIN_EMAILS: "a@northwind.test,me@home.example" }), ["a@northwind.test"]);
+
+  // On the list, with a genuine pass, and still refused
+  const outside = ["x@gmail.com", "x@northwind.test.evil.example", "x@evilnorthwind.test", "x@mail.northwind.test", "x@northwind.test@evil.example", "northwind.test"];
+  for (const email of outside) {
+    if (email.includes("@")) db.addMember({ email, name: "Outside", role: "admin", brandIds: null });
+    const headers = new Headers({ host: TEAM_HOST, "cf-ray": "1", "cf-access-jwt-assertion": await pass(email) });
+    assert.equal(await actors.resolveActor(headers), null, email);
+  }
+  for (const m of db.listMembers().filter((x) => x.name === "Outside")) db.removeMember(m.id);
+
+  const members = await load("team/members");
+  const add = (email: string) => members.POST(local("POST", "/api/team/members", { name: "Eve", email, role: "viewer" }));
+  const refused = await add("eve@gmail.com");
+  assert.equal(refused.status, 400);
+  assert.match(((await refused.json()) as { error: string }).error, /@northwind\.test/);
+  assert.equal((await add("eve@northwind.test")).status, 200);
+  db.removeMember(db.getMemberByEmail("eve@northwind.test")!.id);
+
+  // Without any company domain the team address is closed, not open
+  const admins = process.env.PRISMGEO_ADMIN_EMAILS;
+  delete process.env.PRISMGEO_ADMIN_EMAILS;
+  try {
+    assert.equal(await actors.resolveActor((await remote("GET", "/api/brands", emailOf("admin"))).headers), null);
+    assert.equal((await add("eve@northwind.test")).status, 400);
+  } finally {
+    process.env.PRISMGEO_ADMIN_EMAILS = admins;
+  }
+});
+
+test("the Claude setup never offers the shared token through the team address", async () => {
+  const connector = await load("connector");
+  const info = (await (await connector.GET(await remote("GET", "/api/connector", emailOf("admin")))).json()) as { teamLogin: boolean; claudeCode: string; httpUrl: string };
+  assert.equal(info.teamLogin, true);
+  assert.ok(info.httpUrl.startsWith("http://localhost:") && !info.claudeCode.includes(TEAM_HOST));
+});
+
 test("this computer keeps working without a login; anything that came through a tunnel does not count as it", () => {
   const is = (headers: Record<string, string>, env: Record<string, string> = {}) => access.isLocalRequest(new Headers(headers), env);
   assert.equal(is({ host: "localhost:3333" }), true);

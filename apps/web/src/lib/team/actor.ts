@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { getMemberByEmail, touchMember } from "@prismgeo/db";
 import { isRole, roleCan, PERMISSION_IDS, type Permission, type Role } from "@prismgeo/core";
-import { GATEWAY_HEADER, accessConfig, adminEmails, isLocalRequest, verifiedEmail } from "./access";
+import { GATEWAY_HEADER, accessConfig, adminEmails, isCompanyEmail, isLocalRequest, verifiedEmail } from "./access";
 
 /** Who a request is from. Every page, API route and MCP call is decided from this. */
 export interface Actor {
@@ -47,6 +47,8 @@ export async function resolveActor(headers: Headers): Promise<Actor | null> {
 
   const email = await verifiedEmail(headers, config);
   if (!email) return null;
+  // Checked here too, so a login policy that lets in too many people still opens nothing
+  if (!isCompanyEmail(email)) return null;
   // Read on every request, so removing or changing a person takes effect at once
   const m = getMemberByEmail(email);
   if (adminEmails().includes(email)) {
