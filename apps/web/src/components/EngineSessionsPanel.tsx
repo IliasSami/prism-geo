@@ -6,6 +6,7 @@ import { ENGINES } from "@prismgeo/core";
 import { Badge, Button, Card, CardHeader, Notice, cn, inputClass } from "./ui";
 import { formatLocal } from "./LocalTime";
 import { notRunning } from "./request";
+import { useViewer } from "./team/Access";
 
 interface SessionStatus {
   engine: string;
@@ -46,6 +47,8 @@ const STATE_BADGE: Record<SessionStatus["state"], { label: string; tone: "succes
  * never pass through PrismGEO.
  */
 export default function EngineSessionsPanel({ enabled }: { enabled?: Record<string, unknown> } = {}) {
+  /** On another device the sign-in window would open out of sight: say so before opening it. */
+  const remote = useViewer()?.remote === true;
   const [sessions, setSessions] = useState<SessionStatus[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState<string | null>(null);
@@ -96,17 +99,27 @@ export default function EngineSessionsPanel({ enabled }: { enabled?: Record<stri
     }
   };
 
+  const connect = (body: Record<string, string>) => {
+    if (remote && !window.confirm("The sign-in window opens on the computer PrismGEO runs on, not on this device. Someone has to sign in there within 15 minutes. Open it?")) return;
+    void act("POST", body);
+  };
+
   const engines = ORDER.filter((e) => sessions.some((s) => s.engine === e));
 
   return (
     <Card>
       <CardHeader
         title="Signed-in sessions"
-        description="Connect opens a browser window on the computer running PrismGEO. Sign in with your own account, wait for “Signed in” here, then close the window. Add more accounts per engine to compare buyer personas or markets; audits use the first account with a valid session and skip ones that expired. A session counts only when PrismGEO finds the service's sign-in in it, and it is checked again before every audit. PrismGEO never sees your password."
+        description="Connect opens a browser window on the computer running PrismGEO. Sign in with your own account; the window closes by itself when that worked. Add more accounts per engine to compare buyer personas or markets; audits use the first account with a valid session and skip ones that expired. A session counts only when PrismGEO finds the service's sign-in in it, and it is checked again before every audit. PrismGEO never sees your password."
       />
       {error && (
         <div className="px-5 pt-4">
           <Notice tone="danger">{error}</Notice>
+        </div>
+      )}
+      {loaded && canOpenWindow && remote && (
+        <div className="px-5 pt-4">
+          <Notice tone="info">You are on another device. Signing in happens on the computer PrismGEO runs on; checking a session works from here.</Notice>
         </div>
       )}
       {loaded && !canOpenWindow && (
@@ -152,7 +165,7 @@ export default function EngineSessionsPanel({ enabled }: { enabled?: Record<stri
                   <p className="mt-0.5 text-sm text-zinc-500">{info.benefit}</p>
                 </div>
                 {!hasSaved && (
-                  <Button size="sm" variant="secondary" onClick={() => act("POST", { engine })} disabled={pending !== null || !canOpenWindow} aria-label={`Connect ${info.name}`}>
+                  <Button size="sm" variant="secondary" onClick={() => connect({ engine })} disabled={pending !== null || !canOpenWindow} aria-label={`Connect ${info.name}`}>
                     {pending === `${engine}@default` ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <LogIn className="h-3.5 w-3.5" />} Connect
                   </Button>
                 )}
@@ -176,7 +189,12 @@ export default function EngineSessionsPanel({ enabled }: { enabled?: Record<stri
                             {s.active && (enabled?.[s.engine] === false ? <Badge tone="outline">Engine switched off</Badge> : <Badge tone="accent">Used in audits</Badge>)}
                           </div>
                           {s.connecting ? (
-                            <Loader2 className="h-4 w-4 shrink-0 animate-spin text-accent-600" aria-hidden />
+                            <div className="flex shrink-0 items-center gap-1">
+                              <Loader2 className="h-4 w-4 animate-spin text-accent-600" aria-hidden />
+                              <Button size="sm" variant="ghost" onClick={() => act("POST", { ...body, action: "close" })} disabled={busy} aria-label={`Close the ${info.name} ${name} sign-in window`}>
+                                Close the window
+                              </Button>
+                            </div>
                           ) : (
                             <div className="flex shrink-0 flex-wrap justify-end gap-1">
                               {s.state === "signed_in" && (
@@ -184,11 +202,11 @@ export default function EngineSessionsPanel({ enabled }: { enabled?: Record<stri
                                   {busy ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <ShieldCheck className="h-3.5 w-3.5" />} Check
                                 </Button>
                               )}
-                              <Button size="sm" variant={s.state === "signed_in" ? "ghost" : "primary"} onClick={() => act("POST", body)} disabled={busy || !canOpenWindow} aria-label={`Sign in to ${info.name} ${name}`}>
+                              <Button size="sm" variant={s.state === "signed_in" ? "ghost" : "primary"} onClick={() => connect(body)} disabled={busy || !canOpenWindow} aria-label={`Sign in to ${info.name} ${name}`}>
                                 <RefreshCw className="h-3.5 w-3.5" /> {s.state === "signed_in" ? "Reconnect" : "Sign in"}
                               </Button>
                               <Button size="sm" variant="ghost" onClick={() => {
-                                  if (window.confirm(`Forget ${name} for ${info.name}? The saved sign-in is deleted from this computer; you will need to sign in again to use it.`)) act("DELETE", body);
+                                  if (window.confirm(`Forget ${name} for ${info.name}? The saved sign-in is deleted from the PrismGEO computer; someone has to sign in there again to use it.`)) act("DELETE", body);
                                 }}
                                 disabled={busy}
                                 aria-label={`Forget ${info.name} ${name}`}>
@@ -200,15 +218,15 @@ export default function EngineSessionsPanel({ enabled }: { enabled?: Record<stri
                         <p className="mt-0.5 text-xs text-zinc-500">
                           {s.connecting
                             ? s.signedInDetected
-                              ? "Signed in. Close the sign-in window to save the session."
-                              : "A sign-in window opened on the computer running PrismGEO. Sign in there; this says “Signed in” when it worked."
+                              ? "Signed in. The window closes by itself and saves the session; close it yourself after switching accounts."
+                              : "A sign-in window opened on the computer running PrismGEO. Sign in there within 15 minutes; this says “Signed in” when it worked."
                             : s.state === "signed_in"
                               ? `Checked ${formatLocal(s.verifiedAt || s.connectedAt || new Date().toISOString())}${s.sessionExpiresAt ? ` · valid until ${new Date(s.sessionExpiresAt).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" })}` : ""}`
                               : s.state === "checking"
                                 ? "Checking the saved session…"
                                 : s.state === "expired"
                                   ? s.lastError || "The saved sign-in expired. Click Sign in to renew it."
-                                  : s.lastError || "No signed-in session was found. Sign in again before closing the window."}
+                                  : s.lastError || "No signed-in session was found. Sign in again."}
                         </p>
                       </li>
                     );
@@ -223,7 +241,7 @@ export default function EngineSessionsPanel({ enabled }: { enabled?: Record<stri
                     onSubmit={(e) => {
                       e.preventDefault();
                       if (!adding.label.trim()) return;
-                      act("POST", { engine, label: adding.label.trim() });
+                      connect({ engine, label: adding.label.trim() });
                       setAdding(null);
                     }}
                   >

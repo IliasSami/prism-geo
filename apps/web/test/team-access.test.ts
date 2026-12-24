@@ -180,6 +180,24 @@ test("only addresses that end in the company domain can sign in", async () => {
   }
 });
 
+test("an admin on another device can check, close and dismiss a request without a window in sight", async () => {
+  const { raiseActionRequest, getActionRequest } = await import("@prismgeo/crawler");
+  const actions = await load("actions");
+  const act = async (id: string, action: string) => actions.POST(await remote("POST", "/api/actions", emailOf("admin"), { id, action }));
+  const check = raiseActionRequest({ brandId: null, batchId: null, engine: "google_aio", kind: "human_check", promptIds: ["p-1"] });
+  assert.doesNotMatch(check.message, /close the window/i, "the text no longer sends people to a window they cannot see");
+  assert.equal((await act(check.id, "verify")).status, 400, "a human check can only be seen in a window");
+  assert.equal((await act(check.id, "close")).status, 200);
+  assert.equal(getActionRequest(check.id)!.status, "open", "closing the window does not claim the check is done");
+  const signIn = raiseActionRequest({ brandId: null, batchId: null, engine: "copilot", kind: "sign_in" });
+  assert.equal((await act(signIn.id, "verify")).status, 409, "nothing saved: still open");
+  assert.equal(getActionRequest(signIn.id)!.status, "open");
+  for (const r of [check, signIn]) assert.equal((await act(r.id, "dismiss")).status, 200);
+  assert.equal(getActionRequest(check.id)!.status, "dismissed");
+  const sessions = await load("engines/sessions");
+  assert.equal((await sessions.POST(await remote("POST", "/api/engines/sessions", emailOf("admin"), { engine: "gemini", action: "close" }))).status, 409, "no window open");
+});
+
 test("the Claude setup never offers the shared token through the team address", async () => {
   const connector = await load("connector");
   const info = (await (await connector.GET(await remote("GET", "/api/connector", emailOf("admin")))).json()) as { teamLogin: boolean; claudeCode: string; httpUrl: string };

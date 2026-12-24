@@ -67,7 +67,7 @@ export function AccessOverview({
     <Card>
       <CardHeader
         title="Accounts and keys"
-        description="What each engine is asked through, in the order an audit tries it: the browser on this computer first (signed in when an account is connected), then free key allowances, then paid routes within today's limit. Add or check accounts and keys in the sections below."
+        description="What each engine is asked through, in the order an audit tries it: the browser on the PrismGEO computer first (signed in when an account is connected), then free key allowances, then paid routes within today's limit. Add or check accounts and keys in the sections below."
       />
       <div className="overflow-x-auto p-5 pt-3">
         <table className="w-full min-w-[640px] text-left text-sm">

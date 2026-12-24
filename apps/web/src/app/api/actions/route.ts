@@ -6,6 +6,7 @@ import {
   canShowWindow,
   checkWindowState,
   closeCheckWindow,
+  closeSignInWindow,
   getActionRequest,
   getProfileStatuses,
   listActionRequests,
@@ -14,6 +15,7 @@ import {
   openSignInWindow,
   setActionStatus,
   setPendingPrompts,
+  verifyProfile,
   DEFAULT_ACCOUNT,
   PROFILE_ENGINES,
   type ActionRequest,
@@ -35,10 +37,10 @@ type ProfileStatuses = ReturnType<typeof getProfileStatuses>;
  * Whether a window for the request is open, and (for a check) whether the check is gone from it.
  * Pass the profile statuses when checking many requests: reading them touches every profile.
  */
-function windowOf(r: ActionRequest, profiles?: ProfileStatuses): { open: boolean; cleared: boolean } {
+function windowOf(r: ActionRequest, profiles?: ProfileStatuses): { open: boolean; cleared: boolean; shown: boolean } {
   if (r.kind === "human_check") return checkWindowState(r.engine);
   const s = (profiles ?? getProfileStatuses()).find((p) => p.engine === r.engine && p.account === signInAccount(r));
-  return { open: s?.connecting === true, cleared: s?.signedInDetected === true };
+  return { open: s?.connecting === true, cleared: s?.signedInDetected === true, shown: s?.connecting === true && s.signedInDetected !== true };
 }
 
 /** How long "open" waits for the window to fail (no browser, profile in use) before answering. */
@@ -65,7 +67,7 @@ async function launchFailure(window: Promise<unknown>, engine: string): Promise<
 
 const ActionBody = z.strictObject({
   id: z.string({ error: "Missing request id" }).min(1, "Missing request id"),
-  action: z.enum(["open", "done", "dismiss", "resume"], { message: 'Use action "open", "done", "dismiss" or "resume"' }),
+  action: z.enum(["open", "verify", "close", "done", "dismiss", "resume"], { message: 'Use action "open", "verify", "close", "done", "dismiss" or "resume"' }),
 });
 
 /** Requests needing a person (the bell), with what the dashboard shows for each. */
@@ -93,8 +95,12 @@ export const GET = route("actions GET", async () => {
 /**
  * { id, action }:
  * - "open": opens a visible window on the engine's saved browser profile where the person completes
- *   the check or signs in themselves. Returns at once; when the window closes with the check gone
- *   (or signed in), the request is marked done. 501 when this server has no screen.
+ *   the check or signs in themselves. Returns at once; the window closes by itself when the check
+ *   is gone (or the sign-in worked) and the request is marked done. It opens on the computer
+ *   PrismGEO runs on, so from another device it only tells whether the check is still there.
+ *   501 when this server has no screen.
+ * - "verify": looks at the saved sign-in without a window and marks the request done if it works.
+ * - "close": closes the window; the request stays open unless the step was completed.
  * - "done": the person says it is completed (closes the window if one is open).
  * - "dismiss": nobody will do it; a waiting audit stops holding the engine.
  * - "resume": asks the questions the request held again, in a new audit of those questions only.
@@ -119,7 +125,7 @@ export const POST = route("actions POST", async (request: Request) => {
     const engine = r.engine;
     const window =
       r.kind === "sign_in"
-        ? openSignInWindow(engine, signInAccount(r)).then(({ signedIn }) => {
+        ? openSignInWindow(engine, signInAccount(r), undefined, { closeWhenSignedIn: true }).then(({ signedIn }) => {
             if (signedIn) markActionDone(r.id, "Signed in through the window");
           })
         : openCheckWindow(engine, r.pageUrl || "about:blank").then(({ cleared }) => {
@@ -135,6 +141,20 @@ export const POST = route("actions POST", async (request: Request) => {
     return NextResponse.json({ success: true, status: "window_opened" });
   }
 
+  if (action === "verify") {
+    if (r.kind !== "sign_in" || !isProfileEngine(r.engine)) return jsonError("Only a sign-in can be checked without a window", 400);
+    const session = await verifyProfile(r.engine, signInAccount(r));
+    if (!session) return jsonError("The saved sign-in cannot be checked right now: none is saved, or an audit or a window is using it.", 409);
+    if (!session.signedIn) return jsonError(`Still signed out of ${ENGINES[r.engine as EngineId]?.label || r.engine}.`, 409);
+    return NextResponse.json({ success: true, action: markActionDone(r.id, "The saved sign-in works again") });
+  }
+
+  if (action === "close") {
+    if (r.kind === "human_check") await closeCheckWindow(r.engine);
+    else if (isProfileEngine(r.engine)) await closeSignInWindow(r.engine, signInAccount(r));
+    return NextResponse.json({ success: true });
+  }
+
   if (action === "done") {
     // The session is saved when the sign-in window closes; until then the crawler cannot use it
     if (r.kind === "sign_in" && windowOf(r).open) return jsonError("Close the sign-in window first; the session is saved when it closes", 409);
@@ -143,8 +163,11 @@ export const POST = route("actions POST", async (request: Request) => {
   }
 
   if (action === "dismiss") {
+    // Dismissed first: a window closing on a finished step must not mark it done again
+    const dismissed = setActionStatus(r.id, "dismissed");
     if (r.kind === "human_check") await closeCheckWindow(r.engine);
-    return NextResponse.json({ success: true, action: setActionStatus(r.id, "dismissed") });
+    else if (isProfileEngine(r.engine)) await closeSignInWindow(r.engine, signInAccount(r));
+    return NextResponse.json({ success: true, action: dismissed });
   }
 
   if (action === "resume") {
@@ -168,5 +191,5 @@ export const POST = route("actions POST", async (request: Request) => {
     return NextResponse.json({ success: true, batchId: started.body.batchId });
   }
 
-  return jsonError('Use action "open", "done", "dismiss" or "resume"', 400);
+  return jsonError('Use action "open", "verify", "close", "done", "dismiss" or "resume"', 400);
 });

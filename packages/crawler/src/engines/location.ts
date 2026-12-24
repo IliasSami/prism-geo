@@ -118,6 +118,6 @@ export function planRoutes(args: {
   return {
     browser: false,
     api: false,
-    skip: `Not run: the search location is ${targetLabel}, and this computer ${where}${hasBrowser ? `, so ${engineLabel} in a browser would answer for the wrong market` : ""}. To measure ${engineLabel} from ${targetLabel}, ${fixes.join("; ")}.`,
+    skip: `Not run: the search location is ${targetLabel}, and the PrismGEO computer ${where}${hasBrowser ? `, so ${engineLabel} in a browser would answer for the wrong market` : ""}. To measure ${engineLabel} from ${targetLabel}, ${fixes.join("; ")}.`,
   };
 }

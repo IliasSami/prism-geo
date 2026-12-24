@@ -67,7 +67,7 @@ test("an unverified saved profile is checked from disk: no sign-in → not conne
   const status = getProfileStatuses().find((s) => s.engine === "google_aio")!;
   assert.equal(status.state, "not_signed_in");
   assert.equal(status.connected, false);
-  assert.match(status.lastError || "", /sign in before closing/);
+  assert.match(status.lastError || "", /Connect again and sign in/);
   assert.deepEqual(status.cookieNames, ["NID"], "cookie names (never values) explain what was found");
 
   await profileWith("gemini", [{ name: "__Secure-1PSID", domain: ".google.com", expires: soon }]);

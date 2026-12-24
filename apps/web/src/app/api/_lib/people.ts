@@ -24,7 +24,7 @@ export function peopleFor(brandId: string): Person[] {
 /** A name for an address in a record, also when the person has left the list. */
 export function nameOf(email: string | null): string {
   if (!email) return "";
-  if (email === "this computer") return "This computer";
+  if (email === "this computer") return "PrismGEO computer";
   return listMembers().find((m) => m.email === email)?.name ?? (adminEmails().includes(email) ? "Admin" : "Someone who left the team");
 }
 

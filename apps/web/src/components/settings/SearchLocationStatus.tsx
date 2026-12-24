@@ -54,9 +54,9 @@ function CalibrationPanel({ location }: { location: string }) {
         <div className="min-w-0">
           <div className="text-sm font-medium text-zinc-900">Free Google route: location signal</div>
           <p className="mt-0.5 text-sm text-zinc-500">
-            Google AI Overviews searched from this computer carry {location} as Google&apos;s location signal (uule). Calibration checks on 10 of your questions whether
+            Google AI Overviews searched from the PrismGEO computer carry {location} as Google&apos;s location signal (uule). Calibration checks on 10 of your questions whether
             those answers match answers asked from inside the country (needs SerpApi&apos;s free plan or DataForSEO; uses 20 of their searches). Until it passes, they are
-            labelled as asked from this computer. It is queued by itself and starts as soon as it can.
+            labelled as asked from the PrismGEO computer. It is queued by itself and starts as soon as it can.
           </p>
         </div>
         <Button size="sm" variant="secondary" onClick={start} disabled={cal?.status === "running" || cal?.status === "waiting"}>
@@ -143,24 +143,24 @@ export function SearchLocationStatus({ location, strict }: { location: string; s
   if (failed)
     return (
       <Notice tone="warning">
-        PrismGEO could not check which country this computer connects from.{strict ? " With “Only search from here” on, browser engines are skipped until it can." : ""}
+        PrismGEO could not check which country the PrismGEO computer connects from.{strict ? " With “Only search from here” on, browser engines are skipped until it can." : ""}
       </Notice>
     );
-  if (!status) return <p className="text-sm text-zinc-500">Checking where this computer connects from…</p>;
+  if (!status) return <p className="text-sm text-zinc-500">Checking where the PrismGEO computer connects from…</p>;
   const here = status.connectionName || "an unknown country";
   if (status.browserInMarket)
     return (
       <p className="flex items-center gap-1.5 text-sm text-zinc-600">
-        <MapPin className="h-4 w-4 text-emerald-600" aria-hidden /> This computer connects from {here}, the search location: browser engines measure it directly.
+        <MapPin className="h-4 w-4 text-emerald-600" aria-hidden /> The PrismGEO computer connects from {here}, the search location: browser engines measure it directly.
       </p>
     );
   return (
     <div className="space-y-3">
     <Notice tone={strict ? "warning" : "info"}>
-      This computer connects from {here}, not {status.location}, and a browser here is answered for {here}.{" "}
+      The PrismGEO computer connects from {here}, not {status.location}, and a browser there is answered for {here}.{" "}
       {strict
         ? `Browser engines are skipped; engines run only through routes asked from ${status.location}: the DataForSEO data provider, SerpApi, Apify, OpenAI or Perplexity keys, or a proxy there that you control (Schedule & network).`
-        : `Audits run as before and every answer is labelled with the country it was asked from. Saved routes asked from ${status.location} (DataForSEO, SerpApi, Apify) take over when this computer's browser answers turn out tailored to ${here}. Turn on “Only search from here” to skip everything else.`}
+        : `Audits run as before and every answer is labelled with the country it was asked from. Saved routes asked from ${status.location} (DataForSEO, SerpApi, Apify) take over when the PrismGEO computer's browser answers turn out tailored to ${here}. Turn on “Only search from here” to skip everything else.`}
     </Notice>
       {calibration}
     </div>

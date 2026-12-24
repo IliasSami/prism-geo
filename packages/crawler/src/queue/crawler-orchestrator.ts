@@ -553,7 +553,7 @@ export class CrawlerOrchestrator {
           engine,
           promptId: null,
           kind: "cooling_down",
-          message: `Not run: ${ENGINES[engine].label} blocked this computer's browser (${rest.blocks} time${rest.blocks > 1 ? "s" : ""} in a row, last at ${untilText(rest.lastBlockAt)}). PrismGEO waits until ${untilText(rest.until)} so the block is not extended; a key or provider route is not affected.`,
+          message: `Not run: ${ENGINES[engine].label} blocked the PrismGEO computer's browser (${rest.blocks} time${rest.blocks > 1 ? "s" : ""} in a row, last at ${untilText(rest.lastBlockAt)}). PrismGEO waits until ${untilText(rest.until)} so the block is not extended; a key or provider route is not affected.`,
         });
         return false;
       }
@@ -851,7 +851,7 @@ export class CrawlerOrchestrator {
             else {
               stopped = {
                 kind: "budget_reached",
-                message: `Not run: ${ENGINES[engine].label} already had ${spent.used} questions from this computer in the last ${spent.window === "day" ? "24 hours" : "hour"} (safe limit ${spent.limit}), so the rest waits for a later audit. Settings → Schedule can switch to fast pacing if you use your own proxy or paid accounts.`,
+                message: `Not run: ${ENGINES[engine].label} already had ${spent.used} questions from the PrismGEO computer in the last ${spent.window === "day" ? "24 hours" : "hour"} (safe limit ${spent.limit}), so the rest waits for a later audit. Settings → Schedule can switch to fast pacing if you use your own proxy or paid accounts.`,
               };
               skipped++;
               await recordFailure({ engine, promptId: prompt.id, kind: stopped.kind, message: stopped.message }, { quiet: true });
@@ -906,7 +906,7 @@ export class CrawlerOrchestrator {
               if (!viaApi && !forPerson && kind === "blocked" && (blockGroup(engine) === "google_search" || /usage limit/i.test((firstErr as Error).message))) {
                 const rest = recordBrowserBlock(engine, (firstErr as Error).message);
                 if (!keyUsable())
-                  stopped = { kind: "cooling_down", message: `Not run: ${ENGINES[engine].label} blocked this computer's browser; PrismGEO waits until ${untilText(rest.until)} so the block is not extended` };
+                  stopped = { kind: "cooling_down", message: `Not run: ${ENGINES[engine].label} blocked the PrismGEO computer's browser; PrismGEO waits until ${untilText(rest.until)} so the block is not extended` };
               }
               // The API cannot help when this machine has no connection, and "no AI Overview" is a real outcome
               if (!viaApi && keyUsable() && kind !== "no_ai_overview" && kind !== "network") {

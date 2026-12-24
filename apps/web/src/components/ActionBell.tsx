@@ -5,6 +5,7 @@ import { Bell } from "lucide-react";
 import { Badge, Button, cn, plural } from "./ui";
 import { LocalTime } from "./LocalTime";
 import { notRunning } from "./request";
+import { useViewer } from "./team/Access";
 
 /** One step only a person can take, as GET /api/actions returns it. */
 interface Action {
@@ -20,10 +21,27 @@ interface Action {
   note: string | null;
   createdAt: string;
   auditWaiting: boolean;
-  window: { open: boolean; cleared: boolean };
+  window: { open: boolean; cleared: boolean; shown: boolean };
 }
 
 const KIND_LABEL = { human_check: "Human check", sign_in: "Sign-in" } as const;
+/** What to do now, for someone at the computer PrismGEO runs on or on another device. */
+function howTo(a: Action, remote: boolean): string {
+  const signIn = a.kind === "sign_in";
+  if (a.window.open) {
+    if (a.window.cleared) return signIn ? "Signed in. The window closes by itself in a moment." : "The check is gone. The window closes by itself in a moment.";
+    if (!a.window.shown) return remote ? "Looking on the computer PrismGEO runs on…" : "Opening the window…";
+    if (remote)
+      return `${signIn ? "The sign-in window is open" : "The check is still there. A window with it is open"} on the computer PrismGEO runs on: someone has to complete it there. It closes after 15 minutes, and this stays here for later.`;
+    return signIn ? "Window open: sign in there. It closes by itself." : "Window open: complete the check there. It closes by itself.";
+  }
+  if (remote)
+    return signIn
+      ? "Signing in is only possible on the computer PrismGEO runs on. If someone has done it, check again."
+      : "It can only be completed on the computer PrismGEO runs on, not on this device. Often it goes away by itself: check again to find out.";
+  return signIn ? "Open the window and sign in. It closes by itself when that worked." : "Open the window and complete the check yourself. It closes by itself when the check is gone.";
+}
+
 /** Polled often enough that a waiting audit is picked up quickly, without loading the server. */
 const POLL_MS = 4000;
 
@@ -48,7 +66,9 @@ let requested = 0;
 let applied = 0;
 let timer: ReturnType<typeof setInterval> | null = null;
 
-const alertsGranted = () => typeof Notification !== "undefined" && Notification.permission === "granted";
+/** Phones and tablets have no desktop alerts: Chrome on Android even throws on `new Notification`. */
+const alertsPossible = () => typeof Notification !== "undefined" && !/Android|iPhone|iPad|Mobile/i.test(navigator.userAgent);
+const alertsGranted = () => alertsPossible() && Notification.permission === "granted";
 
 async function loadActions(): Promise<void> {
   const seq = ++requested;
@@ -64,13 +84,16 @@ async function loadActions(): Promise<void> {
   snapshot = { actions: data.actions, canOpenWindow: data.canOpenWindow !== false, loaded: true };
   listeners.forEach((l) => l());
   // A new request while the dashboard is in the background: a desktop alert, when allowed
-  if (seen) {
-    const fresh = data.actions.filter((a) => a.status === "open" && !seen!.has(a.id));
-    if (fresh.length && alertsGranted() && document.visibilityState !== "visible") {
+  const known = seen;
+  seen = new Set(data.actions.map((a) => a.id));
+  const fresh = known ? data.actions.filter((a) => a.status === "open" && !known.has(a.id)) : [];
+  if (fresh.length && alertsGranted() && document.visibilityState !== "visible") {
+    try {
       new Notification("PrismGEO needs you", { body: `${fresh[0].engineLabel}: ${KIND_LABEL[fresh[0].kind].toLowerCase()}. The engine waits until you complete it.`, tag: "prismgeo-actions" });
+    } catch {
+      // A browser without desktop alerts: the bell still shows it
     }
   }
-  seen = new Set(data.actions.map((a) => a.id));
 }
 
 // In the background only when desktop alerts are on; otherwise the next look refreshes it
@@ -105,10 +128,12 @@ const getServerSnapshot = () => INITIAL;
 /**
  * The bell in the header: steps only a person can take (a "verify you are human" check, an expired
  * sign-in). The engine that asked waits for them while the other engines keep running; the person
- * opens a window, completes the step themselves, and the audit carries on.
+ * opens a window, completes the step themselves, and the audit carries on. The window opens on the
+ * computer PrismGEO runs on, so on any other device the bell says so and offers to look again there.
  */
 export function ActionBell({ compact = false }: { compact?: boolean }) {
   const { actions, canOpenWindow, loaded } = useSyncExternalStore(subscribe, getSnapshot, getServerSnapshot);
+  const remote = useViewer()?.remote === true;
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -119,7 +144,7 @@ export function ActionBell({ compact = false }: { compact?: boolean }) {
   const panelId = useId();
 
   useEffect(() => {
-    setAlerts(typeof Notification === "undefined" ? "unsupported" : Notification.permission);
+    setAlerts(alertsPossible() ? Notification.permission : "unsupported");
   }, []);
 
   // Moves focus into the panel when it opens: its first control, or the panel itself
@@ -149,7 +174,7 @@ export function ActionBell({ compact = false }: { compact?: boolean }) {
     };
   }, [open]);
 
-  const act = async (id: string, action: "open" | "done" | "dismiss" | "resume") => {
+  const act = async (id: string, action: "open" | "verify" | "close" | "done" | "dismiss" | "resume") => {
     setBusy(`${id}:${action}`);
     setError(null);
     try {
@@ -214,7 +239,7 @@ export function ActionBell({ compact = false }: { compact?: boolean }) {
                 className="text-xs text-zinc-500 underline-offset-2 hover:text-zinc-800 hover:underline"
                 onClick={async () => setAlerts(await Notification.requestPermission())}
               >
-                Alert me on this computer
+                Alert me on this device
               </button>
             )}
           </div>
@@ -248,19 +273,13 @@ export function ActionBell({ compact = false }: { compact?: boolean }) {
                       <>
                         <p className="text-sm leading-relaxed text-zinc-600">{a.message}</p>
                         {a.auditWaiting && <p className="text-sm text-amber-800">An audit is waiting for this. The other engines keep running.</p>}
-                        {a.window.open && (
-                          <p className="text-sm text-zinc-700" role="status">
-                            {a.window.cleared
-                              ? a.kind === "sign_in"
-                                ? "Signed in. Close the window to continue."
-                                : "The check is gone. Close the window to continue."
-                              : a.kind === "sign_in"
-                                ? "Window open: sign in there."
-                                : "Window open: complete the check there."}
+                        {canOpenWindow && (
+                          <p className={cn("text-sm leading-relaxed", a.window.open ? "text-zinc-800" : "text-zinc-600")} role={a.window.open ? "status" : undefined}>
+                            {howTo(a, remote)}
                           </p>
                         )}
                         {!canOpenWindow && (
-                          <p className="text-sm text-zinc-500">This server has no screen to open a window on. Complete it on a computer running PrismGEO with a display, or add an API key for this engine.</p>
+                          <p className="text-sm text-zinc-500">This server has no screen to open a window on. Add an API key for this engine, or run PrismGEO on a computer with a display.</p>
                         )}
                       </>
                     ) : a.auditWaiting ? (
@@ -290,14 +309,26 @@ export function ActionBell({ compact = false }: { compact?: boolean }) {
                     <div className="flex flex-wrap gap-2">
                       {a.status === "open" ? (
                         <>
-                          {canOpenWindow && !a.window.open && (
-                            <Button variant="primary" size="sm" disabled={!!busy} onClick={() => act(a.id, "open")}>
-                              {isBusy("open") ? "Opening…" : a.kind === "sign_in" ? "Open sign-in window" : "Open window"}
+                          {remote && a.kind === "sign_in" && !a.window.open && (
+                            <Button variant="primary" size="sm" disabled={!!busy} onClick={() => act(a.id, "verify")}>
+                              {isBusy("verify") ? "Checking…" : "Check again"}
                             </Button>
                           )}
-                          <Button size="sm" disabled={!!busy} onClick={() => act(a.id, "done")}>
-                            {isBusy("done") ? "Saving…" : "I’ve done it"}
-                          </Button>
+                          {canOpenWindow && !a.window.open && (
+                            <Button variant={remote && a.kind === "sign_in" ? "secondary" : "primary"} size="sm" disabled={!!busy} onClick={() => act(a.id, "open")}>
+                              {isBusy("open") ? (remote ? "Looking…" : "Opening…") : remote ? (a.kind === "sign_in" ? "Open the window there" : "Check again") : a.kind === "sign_in" ? "Open sign-in window" : "Open window"}
+                            </Button>
+                          )}
+                          {a.window.open && !a.window.cleared && (
+                            <Button size="sm" disabled={!!busy} onClick={() => act(a.id, "close")}>
+                              {isBusy("close") ? "Closing…" : "Close the window"}
+                            </Button>
+                          )}
+                          {!remote && !a.window.open && (
+                            <Button size="sm" disabled={!!busy} onClick={() => act(a.id, "done")}>
+                              {isBusy("done") ? "Saving…" : "I’ve done it"}
+                            </Button>
+                          )}
                           <Button variant="ghost" size="sm" disabled={!!busy} onClick={() => act(a.id, "dismiss")}>
                             Dismiss
                           </Button>

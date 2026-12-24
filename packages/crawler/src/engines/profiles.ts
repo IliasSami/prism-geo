@@ -121,6 +121,7 @@ const keyOf = (engine: ProfileEngine, account: string) => (account === DEFAULT_A
 const g = globalThis as typeof globalThis & {
   __prismProfileErrors?: Map<string, string>;
   __prismProfileConnecting?: Set<string>;
+  __prismProfileClosers?: Map<string, () => Promise<void>>;
   __prismProfileDetected?: Set<string>;
   __prismProfileChecking?: Set<string>;
   __prismProfileCookieNames?: Map<string, string[]>;
@@ -128,6 +129,12 @@ const g = globalThis as typeof globalThis & {
 // Keyed by "engine" (default account) or "engine@account"
 const lastErrors = (g.__prismProfileErrors ??= new Map<string, string>());
 const connecting = (g.__prismProfileConnecting ??= new Set<string>());
+/** How to close each open sign-in window. */
+const closers = (g.__prismProfileClosers ??= new Map<string, () => Promise<void>>());
+/** A sign-in window closes by itself this many readings (2 s each) after a new sign-in is seen… */
+const CLOSE_AFTER_READINGS = 5;
+/** …and after this long in any case: while open it holds the profile, and audits with it. */
+const SIGN_IN_MAX_MS = 15 * 60_000;
 const detected = (g.__prismProfileDetected ??= new Set<string>());
 const checking = (g.__prismProfileChecking ??= new Set<string>());
 /** Names (never values) of the service's cookies when no sign-in was found, to diagnose cookie renames. */
@@ -279,7 +286,7 @@ export function getProfileStatuses(): ProfileStatus[] {
       const reason =
         lastErrors.get(key) ??
         (state === "not_signed_in"
-          ? `No signed-in ${SESSION_RULES[engine].account} was found in the saved window. Connect again and sign in before closing it.`
+          ? `No signed-in ${SESSION_RULES[engine].account} was found in the saved window. Connect again and sign in.`
           : state === "expired"
             ? `The ${SESSION_RULES[engine].account} session expired. Connect again to sign in.`
             : null);
@@ -404,16 +411,18 @@ async function checkProfile(engine: ProfileEngine, account: string, marker: Prof
 export const PROFILE_ARGS = ["--disable-blink-features=AutomationControlled", "--no-first-run", "--no-default-browser-check"];
 
 /**
- * Opens a visible browser window on the engine's sign-in page and resolves once the user closes
- * it. While it is open the profile is watched for the service's session cookie, so the dashboard
- * can say "signed in, you can close the window"; after it closes the profile is verified again.
+ * Opens a visible browser window on the engine's sign-in page and resolves once it closes: by
+ * itself a few seconds after a sign-in is seen (or after SIGN_IN_MAX_MS), or when the user closes
+ * it. A window opened on an account that is already signed in stays open, so the person can switch
+ * accounts, unless `closeWhenSignedIn`. After it closes the profile is verified again.
  * The profile counts as connected only if a signed-in session was found.
  */
-export async function openSignInWindow(engine: ProfileEngine, account = DEFAULT_ACCOUNT, label?: string): Promise<{ signedIn: boolean }> {
+export async function openSignInWindow(engine: ProfileEngine, account = DEFAULT_ACCOUNT, label?: string, opts: { closeWhenSignedIn?: boolean; pollMs?: number; maxMs?: number } = {}): Promise<{ signedIn: boolean }> {
   const key = keyOf(engine, account);
   if (connecting.has(key)) throw new Error(`A sign-in window for ${engine} (${account}) is already open`);
   connecting.add(key);
   detected.delete(key);
+  let limit: ReturnType<typeof setTimeout> | null = null;
   let poll: ReturnType<typeof setInterval> | null = null;
   try {
     const dir = profileDir(engine, account);
@@ -421,8 +430,12 @@ export async function openSignInWindow(engine: ProfileEngine, account = DEFAULT_
     ensurePrivateDir(path.dirname(dir));
     ensurePrivateDir(dir);
     let lastSeen = { signedIn: false, expiresAt: null as string | null };
+    // Closed while an audit page still uses the profile: the window never opens
+    let cancelled = false;
+    closers.set(key, async () => void (cancelled = true));
     // The window holds the profile until it closes; an audit page using it is waited for first
     const userAgent = await withProfileLock(dir, async () => {
+      if (cancelled) return null;
       const context = await chromium.launchPersistentContext(dir, {
         headless: false,
         executablePath: getChromiumExecutablePath(),
@@ -435,37 +448,48 @@ export async function openSignInWindow(engine: ProfileEngine, account = DEFAULT_
       });
       try {
         const closed = new Promise<void>((resolve) => context.on("close", () => resolve()));
+        const close = () => context.close().catch(() => undefined);
+        closers.set(key, close);
+        limit = setTimeout(() => void close(), opts.maxMs ?? SIGN_IN_MAX_MS);
+        if (cancelled) void close();
         const page = context.pages()[0] || (await context.newPage());
         await page.goto(SIGN_IN_URLS[engine], { waitUntil: "domcontentloaded", timeout: 60000 }).catch(() => null);
         const ua = (await page.evaluate(() => navigator.userAgent).catch(() => "")) as string;
+        let signedInReadings = 0;
+        let mayClose = opts.closeWhenSignedIn === true;
         const check = async () => {
           try {
             lastSeen = await readSession(context, engine, { askEndpoint: true, key });
             if (lastSeen.signedIn) detected.add(key);
             else detected.delete(key);
+            if (!lastSeen.signedIn) mayClose = true;
+            signedInReadings = lastSeen.signedIn ? signedInReadings + 1 : 0;
+            if (mayClose && signedInReadings >= CLOSE_AFTER_READINGS) void close();
           } catch {
             // the window is closing
           }
         };
         await check();
-        poll = setInterval(check, 2000);
+        poll = setInterval(check, opts.pollMs ?? 2000);
         await closed;
         return ua;
       } finally {
         if (poll) clearInterval(poll);
         poll = null;
+        if (limit) clearTimeout(limit);
         // No window is left open after an error; closing a closed window does nothing
         await context.close().catch(() => undefined);
       }
     });
 
+    if (userAgent === null) return { signedIn: false };
     const previous = readProfile(engine, account);
     writeMarker({
       engine,
       account,
       label: label?.trim() || previous?.label || undefined,
       connectedAt: lastSeen.signedIn ? new Date().toISOString() : previous?.connectedAt || new Date().toISOString(),
-      userAgent,
+      userAgent: userAgent || previous?.userAgent || "",
       signedIn: lastSeen.signedIn,
       sessionExpiresAt: lastSeen.expiresAt,
       verifiedAt: new Date().toISOString(),
@@ -474,16 +498,23 @@ export async function openSignInWindow(engine: ProfileEngine, account = DEFAULT_
     // The cookies are on disk now; confirm from there (also catches a sign-in in the last seconds)
     const confirmed = (await verifyProfile(engine, account)) ?? lastSeen;
     if (confirmed.signedIn) lastErrors.delete(key);
-    else lastErrors.set(key, `The window was closed without a signed-in ${SESSION_RULES[engine].account}. Connect again and sign in before closing it.`);
+    else lastErrors.set(key, `The window was closed without a signed-in ${SESSION_RULES[engine].account}. Connect again and sign in.`);
     return { signedIn: confirmed.signedIn };
   } catch (err) {
     lastErrors.set(key, ((err as Error).message || String(err)).replace(/\u001b\[[0-9;]*m/g, "").split("\n")[0].slice(0, 300));
     throw err;
   } finally {
     if (poll) clearInterval(poll);
+    if (limit) clearTimeout(limit);
+    closers.delete(key);
     connecting.delete(key);
     detected.delete(key);
   }
+}
+
+/** Closes an open sign-in window; what was signed in by then is saved. */
+export async function closeSignInWindow(engine: ProfileEngine, account = DEFAULT_ACCOUNT): Promise<void> {
+  await closers.get(keyOf(engine, account))?.();
 }
 
 /** Deletes the saved profile (cookies and session) for one account of an engine. */

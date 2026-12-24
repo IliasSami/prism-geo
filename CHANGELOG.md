@@ -4,6 +4,17 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 
 ## Unreleased
 
+## 1.0.0-beta.8 (2026-12-25)
+
+### Fixed
+- **Human checks from a phone or another computer.** "Open window" opened a window on the computer PrismGEO runs on, out of sight, and then asked for it to be closed. The bell now says where the window opens. From another device **Check again** looks there and reports whether the check is still shown; if it is gone, the window closes and the held questions can be resumed.
+- **Windows close by themselves**: a check window once the check is gone, a sign-in window once the sign-in worked, and both after 15 minutes. A forgotten window held the engine's saved browser and could block later audits. Both can also be closed from any device.
+- An expired sign-in under the bell can be checked again without opening a window.
+- Connecting an account from another device says first that the window opens on the PrismGEO computer.
+- Texts that said "this computer" while meaning the one PrismGEO runs on now say so, and the capture extension shows the address that works instead of the team address.
+- Desktop alerts are no longer offered on phones, where they do not work, and one browser refusing them no longer stops the bell from updating.
+- The guide names the task status "In progress" as the Tasks page does.
+
 ## 1.0.0-beta.7 (2026-12-24)
 
 ### Security
