@@ -318,7 +318,7 @@ export function TeamClient() {
                     <LocalTime iso={a.at} />
                   </td>
                   <td className={td}>
-                    <div className="text-zinc-900">{a.actorEmail === "this computer" ? "This computer" : a.actorEmail}</div>
+                    <div className="text-zinc-900">{a.actorEmail === "this computer" ? "PrismGEO computer" : a.actorEmail}</div>
                     <div className="text-xs text-zinc-500">{roleLabel(a.actorRole)}</div>
                   </td>
                   <td className={td}>

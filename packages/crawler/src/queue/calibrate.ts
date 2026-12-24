@@ -93,7 +93,7 @@ export function summarizeCalibration(questions: CalibrationQuestion[]): Pick<Cal
   if (agreement.sources.browser === null) short.push("no question showed an AI Overview on both routes, so sources could not be compared");
   return short.length
     ? { agreement, trusted: false, reason: `Not trusted: ${short.join("; ")}.` }
-    : { agreement, trusted: true, reason: "Google answers asked from this computer with the location signal agree with answers asked from inside the country as closely as two searches there agree with each other." };
+    : { agreement, trusted: true, reason: "Google answers asked from the PrismGEO computer with the location signal agree with answers asked from inside the country as closely as two searches there agree with each other." };
 }
 
 /** Whether this process is calibrating; on globalThis so dev hot-reloads see the same flag. */
@@ -178,7 +178,7 @@ async function runCalibration(brandId: string, { sample = calibrationSample(), p
         if (err instanceof EngineBlockedError) {
           const rest = recordBrowserBlock("google_aio", (err as Error).message);
           result.retryAfter = rest.until;
-          throw new Error(`Google blocked this computer's browser (${countryName(result.connection)}); calibration resumes by itself after ${untilText(rest.until)}.`);
+          throw new Error(`Google blocked the PrismGEO computer's browser (${countryName(result.connection)}); calibration resumes by itself after ${untilText(rest.until)}.`);
         }
         // Any other failed browser search cannot be compared; it is skipped, not counted as "no Overview"
         continue;

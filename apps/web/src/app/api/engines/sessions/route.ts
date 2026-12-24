@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { accountIdFrom, canShowWindow, getProfileStatuses, openSignInWindow, removeProfile, verifyProfile, DEFAULT_ACCOUNT, PROFILE_ENGINES, type ProfileEngine } from "@prismgeo/crawler";
+import { accountIdFrom, canShowWindow, closeSignInWindow, getProfileStatuses, openSignInWindow, removeProfile, verifyProfile, DEFAULT_ACCOUNT, PROFILE_ENGINES, type ProfileEngine } from "@prismgeo/crawler";
 import { jsonError, readJsonObject, route } from "../../_lib/http";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +25,9 @@ export const GET = route("engines/sessions GET", async () => {
 /**
  * { engine }: opens a visible browser window on this machine where the user signs in to the
  * engine themselves. Returns immediately; the session counts as connected only if a signed-in
- * session cookie is found when the window closes. 501 when the server has no display.
+ * session cookie is found when the window closes (by itself once signed in, or after 15 minutes).
+ * 501 when the server has no display.
+ * { engine, action: "close" }: closes an open sign-in window, from any device.
  * { engine, action: "verify" }: re-checks the saved session without opening a window.
  * Add { account } to act on one account of the engine, or { label } to add a new labelled account
  * ("UK ecom manager"); without either the default account is used.
@@ -40,6 +42,11 @@ export const POST = route("engines/sessions POST", async (request: Request) => {
     const result = await verifyProfile(engine, account);
     if (!result) return jsonError("That session cannot be checked right now (nothing saved, or the browser profile is in use by an audit).", 409);
     return NextResponse.json({ success: true, engine, account, ...result });
+  }
+  if (body?.action === "close") {
+    if (!isOpen(engine, account)) return jsonError("That sign-in window is already closed", 409);
+    await closeSignInWindow(engine, account);
+    return NextResponse.json({ success: true, engine, account, status: "window_closed" });
   }
   if (!canShowWindow()) {
     return jsonError(

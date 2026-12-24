@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { Eye, EyeOff, RefreshCw } from "lucide-react";
 import { Badge, Button, Card, CardHeader, Notice, inputClass, cn } from "@/components/ui";
 import { CopyButton } from "@/components/CopyButton";
+import { useViewer } from "@/components/team/Access";
 
 /**
  * Settings → Engines & access → Capture by hand. The PrismGEO Capture browser extension saves the
@@ -15,15 +16,20 @@ export function CaptureExtensionPanel() {
   const [visible, setVisible] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** The extension cannot pass the team login, so it only works against the local address. */
+  const remote = useViewer()?.remote === true;
   const [origin, setOrigin] = useState("http://localhost:3333");
 
   useEffect(() => {
-    setOrigin(window.location.origin);
+    if (!remote) setOrigin(window.location.origin);
     fetch("/api/capture/token", { cache: "no-store" })
       .then((r) => (r.ok ? r.json() : Promise.reject()))
-      .then((d) => setToken(d.token))
+      .then((d) => {
+        setToken(d.token);
+        if (remote) setOrigin(d.localAddress);
+      })
       .catch(() => setError("Could not load the capture token"));
-  }, []);
+  }, [remote]);
 
   const rotate = async () => {
     if (!confirm("Create a new token? Installed extensions stop working until you paste the new one.")) return;
@@ -69,6 +75,7 @@ export function CaptureExtensionPanel() {
               <input readOnly value={origin} aria-label="PrismGEO address" className={cn(inputClass, "font-mono text-sm")} />
               <CopyButton text={origin} label="Copy address" />
             </div>
+            {remote && <p className="mt-1.5 text-xs text-zinc-500">Works only in a browser on the PrismGEO computer: the extension cannot sign in to the team address.</p>}
           </div>
           <div>
             <div className="mb-1.5 text-sm font-medium text-zinc-700">Capture token</div>

@@ -72,10 +72,11 @@ export function pageForAction(engine: string, query?: string | null): string {
 const NAMES: Record<string, string> = { chatgpt: "ChatGPT", perplexity: "Perplexity", gemini: "Gemini", google_aio: "Google", google_ai_mode: "Google", copilot: "Copilot" };
 const engineName = (engine: string) => NAMES[engine] || engine;
 
+/** What happened. How to complete it depends on where the person is, so the bell says that. */
 const KIND_TEXT: Record<ActionKind, (engine: string) => string> = {
   human_check: (engine) =>
-    `${engineName(engine)} is asking to confirm a person is there ("verify you are human"). PrismGEO never answers these checks. Open the window, complete the check yourself, then close the window.`,
-  sign_in: (engine) => `${engineName(engine)} needs a signed-in account (the saved one is signed out, or none is saved). Open the window, sign in, then close the window.`,
+    `${engineName(engine)} is asking to confirm a person is there ("verify you are human"). PrismGEO never answers these checks.`,
+  sign_in: (engine) => `${engineName(engine)} needs a signed-in account (the saved one is signed out, or none is saved).`,
 };
 
 interface Row {
@@ -110,7 +111,8 @@ function toRequest(r: Row): ActionRequest {
     engine: r.engine,
     account: r.account,
     kind: r.kind as ActionKind,
-    message: r.message,
+    // Written fresh, so a request raised by an older version reads like the others
+    message: (KIND_TEXT[r.kind as ActionKind] as ((engine: string) => string) | undefined)?.(r.engine) ?? r.message,
     pageUrl: r.page_url,
     status: r.status as ActionStatus,
     pendingPromptIds: pending,

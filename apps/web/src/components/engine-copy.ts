@@ -32,9 +32,9 @@ export const KIND_PHRASE: Record<string, string> = {
   skipped_after_blocks: "skipped while the engine kept blocking",
   no_answer: "page loaded without a readable answer",
   no_ai_overview: "Google showed no AI Overview",
-  network: "couldn't connect from this computer",
+  network: "couldn't connect from the PrismGEO computer",
   setup: "the crawler's browser isn't installed",
-  skipped_after_network: "skipped after this computer lost its connection",
+  skipped_after_network: "skipped after the PrismGEO computer lost its connection",
   skipped_setup: "skipped because the crawler's browser isn't installed",
   prompt_removed: "question deleted during the audit",
   prompt_paused: "question paused during the audit",
@@ -42,7 +42,7 @@ export const KIND_PHRASE: Record<string, string> = {
   unavailable: "needs a signed-in account",
   session_expired: "signed-in session expired; ran logged out",
   wrong_location: "not run: would have searched from outside the search location",
-  cooling_down: "not run: resting after the engine blocked this computer",
+  cooling_down: "not run: resting after the engine blocked the PrismGEO computer",
   waiting_for_person: "waiting for you to complete a human check or sign-in (see the bell)",
   not_accepted: "the engine's page did not accept the question from the automated browser",
   budget_reached: "not run yet: the engine's safe hourly or daily limit for free use was reached",
@@ -85,9 +85,9 @@ export interface ReasonCopy {
 const BLOCK_FIX: Record<string, string> = {
   google_ai_mode: "Google AI Mode is read through a SerpApi key (free plan: 250 searches a month), an Apify token or the DataForSEO data provider.",
   perplexity:
-    "Perplexity limits logged-out visitors: connect your free Perplexity account (sign in fully before closing the window), or add a Perplexity API key or the DataForSEO data provider.",
+    "Perplexity limits logged-out visitors: connect your free Perplexity account (sign in fully), or add a Perplexity API key or the DataForSEO data provider.",
   google_aio:
-    "Google limits automated searches from this computer's address: add a free SerpApi key or the DataForSEO data provider for AI Overviews. A signed-in Google session helps a little but does not stop the limit.",
+    "Google limits automated searches from the PrismGEO computer's address: add a free SerpApi key or the DataForSEO data provider for AI Overviews. A signed-in Google session helps a little but does not stop the limit.",
   chatgpt: "Connect your ChatGPT account, or add an OpenAI API key or the DataForSEO data provider.",
   gemini: "Connect your Google account, or add a free Gemini API key (Google AI Studio) or the DataForSEO data provider.",
   copilot: "Connect your Microsoft account on the Engines page.",
@@ -110,8 +110,8 @@ export function reasonCopy(kind: string, engines: string[] = [], context: "engin
     case "network":
     case "skipped_after_network":
       return {
-        title: "This computer couldn't reach the engines",
-        next: "The engines are not at fault. Check this computer's internet connection, and the proxy in Settings if you use one, then run the audit again.",
+        title: "The PrismGEO computer couldn't reach the engines",
+        next: "The engines are not at fault. Check the PrismGEO computer's internet connection, and the proxy in Settings if you use one, then run the audit again.",
         href: "/settings?tab=schedule",
         cta: "Check proxy settings",
       };
@@ -131,7 +131,7 @@ export function reasonCopy(kind: string, engines: string[] = [], context: "engin
     case "cooling_down":
       return {
         title: `${list} resting after a block`,
-        next: "The engine blocked this computer's browser, so PrismGEO leaves it alone for a while (longer after each block in a row) instead of extending the block. A key or the data provider still answers in the meantime.",
+        next: "The engine blocked the PrismGEO computer's browser, so PrismGEO leaves it alone for a while (longer after each block in a row) instead of extending the block. A key or the data provider still answers in the meantime.",
         href: "/settings?tab=engines",
         cta: "Add a key",
       };
@@ -156,7 +156,7 @@ export function reasonCopy(kind: string, engines: string[] = [], context: "engin
     case "budget_reached":
       return {
         title: `${list} paused to protect your free access`,
-        next: "PrismGEO asks free engines only a safe number of questions per hour and per day, so your accounts and this computer's address are not limited or blocked. The remaining questions are asked by the next audit; use “Unanswered” to fill them in, or turn on the daily schedule. A key or the data provider has no such cap.",
+        next: "PrismGEO asks free engines only a safe number of questions per hour and per day, so your accounts and the PrismGEO computer's address are not limited or blocked. The remaining questions are asked by the next audit; use “Unanswered” to fill them in, or turn on the daily schedule. A key or the data provider has no such cap.",
         href: "/settings?tab=schedule",
         cta: "Turn on the schedule",
       };
@@ -170,21 +170,21 @@ export function reasonCopy(kind: string, engines: string[] = [], context: "engin
     case "waiting_for_person":
       return {
         title: `${list} waiting for you`,
-        next: "The engine asked for a “verify you are human” check or a sign-in, which PrismGEO never answers itself. Open the bell at the top of the page, open the window, complete it yourself, then resume: the waiting questions are asked again.",
+        next: "The engine asked for a “verify you are human” check or a sign-in, which PrismGEO never answers itself. Open the bell at the top of the page, and complete it on the PrismGEO computer (from another device, “Check again” tells you whether it is still there). Then resume: the waiting questions are asked again.",
         href: onEngines ? "#sessions" : "/engines#sessions",
         cta: "Connect a session",
       };
     case "wrong_location":
       return {
         title: `${list} not run from the search location`,
-        next: "This computer connects from another country, so a browser here would answer for the wrong market. Add the DataForSEO data provider (or SerpApi for Google), use a proxy in the search location that you control, or turn off “Only search from the search location”.",
+        next: "The PrismGEO computer connects from another country, so a browser there would answer for the wrong market. Add the DataForSEO data provider (or SerpApi for Google), use a proxy in the search location that you control, or turn off “Only search from the search location”.",
         href: "/settings?tab=engines",
         cta: "Search location",
       };
     case "session_expired":
       return {
         title: `The signed-in session for ${list} expired`,
-        next: "Those runs were made logged out. Connect the engine again and sign in before closing the window.",
+        next: "Those runs were made logged out. Connect the engine again and sign in.",
         href: onEngines ? "#sessions" : "/engines#sessions",
         cta: "Reconnect",
       };

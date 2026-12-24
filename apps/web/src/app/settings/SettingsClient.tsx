@@ -38,13 +38,13 @@ const MODES = [
     id: "hybrid",
     title: "Free first, then keys",
     badge: "Recommended",
-    desc: "Cheapest route first: the real apps in a browser on this machine (free), then free key allowances (SerpApi's free plan, a Gemini AI Studio key), and paid routes (DataForSEO, OpenAI, Perplexity, Apify) only when those are used up or blocked, within your daily paid limit (Schedule). Until you save a key it works exactly like free browser mode.",
+    desc: "Cheapest route first: the real apps in a browser on the PrismGEO computer (free), then free key allowances (SerpApi's free plan, a Gemini AI Studio key), and paid routes (DataForSEO, OpenAI, Perplexity, Apify) only when those are used up or blocked, within your daily paid limit (Schedule). Until you save a key it works exactly like free browser mode.",
   },
   {
     id: "stealth",
     title: "Free browser mode",
     badge: "No keys",
-    desc: "Only the real consumer apps, in a browser on this machine (signed in if you connect a session). No API costs, but engines may rate-limit you.",
+    desc: "Only the real consumer apps, in a browser on the PrismGEO computer (signed in if you connect a session). No API costs, but engines may rate-limit you.",
   },
   {
     id: "byok",
@@ -592,7 +592,7 @@ function Settings({ hasTeamData }: { hasTeamData: boolean }) {
                 <fieldset className="border-t border-zinc-100 px-5 pb-5 pt-4">
                   <legend className="pt-4 text-sm font-medium text-zinc-900">Per engine: use keys first for</legend>
                   <p className="mt-0.5 text-sm text-zinc-600">
-                    These engines ask through their saved keys (for example DataForSEO, from the search location) before the browser on this computer, which then only answers when the keys cannot. Useful when this computer&rsquo;s answers are often tailored to its own country.
+                    These engines ask through their saved keys (for example DataForSEO, from the search location) before the browser on the PrismGEO computer, which then only answers when the keys cannot. Useful when the PrismGEO computer&rsquo;s answers are often tailored to its own country.
                   </p>
                   <div className="mt-3 flex flex-wrap gap-x-5 gap-y-2">
                     {ENGINE_IDS.filter((id) => id !== "google_ai_mode" && id !== "copilot").map((id) => {
@@ -647,7 +647,7 @@ function Settings({ hasTeamData }: { hasTeamData: boolean }) {
             <Card>
               <CardHeader
                 title="Search location"
-                description="Where every question is asked from, like a rank checker set to a country: answers, sources and recommended companies differ by market. Paid routes are asked from this location; a browser on this computer is answered for the country this computer connects from."
+                description="Where every question is asked from, like a rank checker set to a country: answers, sources and recommended companies differ by market. Paid routes are asked from this location; a browser on the PrismGEO computer is answered for the country the PrismGEO computer connects from."
                 actions={
                   <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium text-zinc-700">
                     <input
@@ -800,7 +800,7 @@ function Settings({ hasTeamData }: { hasTeamData: boolean }) {
             <Card>
               <CardHeader
                 title="Your API keys"
-                description="Optional. Add a key if the browser keeps getting blocked: answers then come from the engine's official API, which can differ slightly from the app your buyers use. Stored unencrypted in the local database on this machine; never sent anywhere except the engine's own API."
+                description="Optional. Add a key if the browser keeps getting blocked: answers then come from the engine's official API, which can differ slightly from the app your buyers use. Stored unencrypted in the local database on the PrismGEO computer; never sent anywhere except the engine's own API."
               />
               <div className="grid grid-cols-1 gap-5 p-5 md:grid-cols-2">
                 <ApiKeyField
@@ -1012,7 +1012,7 @@ function Settings({ hasTeamData }: { hasTeamData: boolean }) {
                 <Field
                   label="Paid answers, at most per day (USD)"
                   htmlFor="paid-cap"
-                  hint="Free first: the browser on this computer, then SerpApi's free plan. Paid routes (DataForSEO, OpenAI, Perplexity, Apify) only answer once those are used, up to this amount a day. 0 = never pay."
+                  hint="Free first: the browser on the PrismGEO computer, then SerpApi's free plan. Paid routes (DataForSEO, OpenAI, Perplexity, Apify) only answer once those are used, up to this amount a day. 0 = never pay."
                 >
                   <input
                     id="paid-cap"
@@ -1037,7 +1037,7 @@ function Settings({ hasTeamData }: { hasTeamData: boolean }) {
                 <legend className="sr-only">Pacing for free engines</legend>
                 {(
                   [
-                    ["safe", "Safe (recommended)", "Pauses of 1–5 minutes and safe hourly and daily caps per engine (for example Google: 8 an hour, 30 a day), so free accounts and this computer's address are not limited or blocked. Questions over the cap wait for the next audit."],
+                    ["safe", "Safe (recommended)", "Pauses of 1–5 minutes and safe hourly and daily caps per engine (for example Google: 8 an hour, 30 a day), so free accounts and the PrismGEO computer's address are not limited or blocked. Questions over the cap wait for the next audit."],
                     ["fast", "Fast", "Short pauses and no caps. Only with your own proxy or paid accounts: free engines block quickly at this pace."],
                   ] as const
                 ).map(([value, label, hint]) => (
@@ -1066,7 +1066,7 @@ function Settings({ hasTeamData }: { hasTeamData: boolean }) {
                   <span>
                     <span className="block text-sm font-medium text-zinc-900">Desktop notifications</span>
                     <span className="block text-xs text-zinc-500">
-                      A notification on this computer when an engine needs you (a human check or a sign-in) and when the autopilot finishes, even with the dashboard closed (macOS and Linux).
+                      A notification on the PrismGEO computer when an engine needs you (a human check or a sign-in) and when the autopilot finishes, even with the dashboard closed (macOS and Linux).
                     </span>
                   </span>
                 </label>
@@ -1099,7 +1099,7 @@ function Settings({ hasTeamData }: { hasTeamData: boolean }) {
 
           <TabPanel id="data" active={tab}>
             <Card>
-              <CardHeader title="Storage" description="Everything lives in one SQLite file on this machine. Treat it as a secret: it holds your API keys." />
+              <CardHeader title="Storage" description="Everything lives in one SQLite file on the PrismGEO computer. Treat it as a secret: it holds your API keys." />
               <dl className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-[160px_1fr]">
                 <dt className="text-sm font-medium text-zinc-500">Database file</dt>
                 <dd className="break-all font-mono text-sm text-zinc-900">{dbPath || "Unknown"}</dd>

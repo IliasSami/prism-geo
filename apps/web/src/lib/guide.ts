@@ -36,7 +36,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     what: "Who does what, and by when.",
     how: [
       { text: "Add a general task here. For one about a question, answer or source, use the speech bubble next to it, so the task keeps its link." },
-      { text: "Set it to Doing when you start and Done when you finish, so nobody does the same work twice." },
+      { text: "Set it to In progress when you start and Done when you finish, so nobody does the same work twice." },
     ],
   },
   {
