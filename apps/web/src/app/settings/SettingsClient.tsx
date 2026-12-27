@@ -38,7 +38,7 @@ const MODES = [
     id: "hybrid",
     title: "Free first, then keys",
     badge: "Recommended",
-    desc: "Cheapest route first: the real apps in a browser on the PrismGEO computer (free), then free key allowances (SerpApi's free plan, a Gemini AI Studio key), and paid routes (DataForSEO, OpenAI, Perplexity, Apify) only when those are used up or blocked, within your daily paid limit (Schedule). Until you save a key it works exactly like free browser mode.",
+    desc: "Cheapest route first: the real apps in a browser on the PrismGEO computer (free), then key allowances (SerpApi's free plan, a Gemini key with billing; free Gemini keys have no web search), and paid routes (DataForSEO, OpenAI, Perplexity, Apify) only when those are used up or blocked, within your daily paid limit (Schedule). Until you save a key it works exactly like free browser mode.",
   },
   {
     id: "stealth",

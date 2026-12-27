@@ -47,7 +47,7 @@ export const KIND_PHRASE: Record<string, string> = {
   not_accepted: "the engine's page did not accept the question from the automated browser",
   budget_reached: "not run yet: the engine's safe hourly or daily limit for free use was reached",
   stopped: "not run: you stopped the audit",
-  api_budget_reached: "not run yet: free key allowance, daily paid limit or DataForSEO balance used up",
+  api_budget_reached: "not run yet: today's key allowances are used",
   skipped_after_not_accepted: "skipped after the engine's page kept ignoring questions",
   error: "unexpected error",
 };
@@ -89,12 +89,12 @@ const BLOCK_FIX: Record<string, string> = {
   google_aio:
     "Google limits automated searches from the PrismGEO computer's address: add a free SerpApi key or the DataForSEO data provider for AI Overviews. A signed-in Google session helps a little but does not stop the limit.",
   chatgpt: "Connect your ChatGPT account, or add an OpenAI API key or the DataForSEO data provider.",
-  gemini: "Connect your Google account, or add a free Gemini API key (Google AI Studio) or the DataForSEO data provider.",
+  gemini: "Connect your Google account, or add a Gemini API key with billing (free keys have no web search) or the DataForSEO data provider.",
   copilot: "Connect your Microsoft account on the Engines page.",
 };
 
 /** Why runs failed and what to do, for one failure kind; `engines` are the engines it hit. */
-export function reasonCopy(kind: string, engines: string[] = [], context: "engines-page" | "elsewhere" = "elsewhere"): ReasonCopy {
+export function reasonCopy(kind: string, engines: string[] = [], context: "engines-page" | "elsewhere" = "elsewhere", detail?: string): ReasonCopy {
   const list = engines.map(name).join(", ") || "the engines";
   const onEngines = context === "engines-page";
   switch (kind) {
@@ -102,7 +102,7 @@ export function reasonCopy(kind: string, engines: string[] = [], context: "engin
     case "skipped_setup":
       return {
         title: "The browser the crawler uses isn't installed",
-        next: "Whoever installed PrismGEO can install it with one command on the computer that runs it, then run the audit again. Engines with a saved API key answer without the browser (Gemini's key is free).",
+        next: "Whoever installed PrismGEO can install it with one command on the computer that runs it, then run the audit again. Engines with a saved API key answer without the browser.",
         href: "/engines",
         cta: "See how to fix",
         technical: BROWSER_INSTALL_COMMAND,
@@ -162,8 +162,8 @@ export function reasonCopy(kind: string, engines: string[] = [], context: "engin
       };
     case "api_budget_reached":
       return {
-        title: `${list} waiting: today's free share or paid limit is used, or the DataForSEO balance is empty`,
-        next: "Free first: free key allowances (SerpApi's free plan: 250 searches per key a month, each key spread up to its own renewal date, or used up by the day set in Settings → Schedule) and then paid routes up to your daily paid limit (Settings → Schedule). When those are used, the browser carries on if it has room, and the rest is asked on the next days. Add more keys in Settings → Engines & access to pool their allowances. If the details mention the DataForSEO balance, top it up at app.dataforseo.com.",
+        title: `${list} waiting: today's key allowances are used`,
+        next: `${plainDetail(detail) || "The free key allowances and the daily paid limit are used."} The daily schedule asks these questions when there is room again, as “Unanswered” does. The limits are set in Settings → Schedule.`,
         href: "/settings?tab=schedule",
         cta: "Check the daily paid limit",
       };
@@ -223,6 +223,18 @@ export interface Issue {
   engine: string;
   kind: string;
   count: number;
+  /** The reason recorded with the first of them, with its numbers. */
+  detail?: string;
+}
+
+/** What the audit recorded, without the parts written for the log ("Not run: ", "[SerpApi] "). */
+export function plainDetail(message: string | undefined): string {
+  return (message ?? "")
+    .split(" · ")
+    .map((m) => m.replace(/^Not run( yet)?: /, "").replace(/^\[\w+\] /, "").replace(/ \(\[\w+\].*$/, "").trim())
+    .filter(Boolean)
+    .map((m) => (/[.!?]$/.test(m) ? m : `${m}.`))
+    .join(" ");
 }
 
 /** "ChatGPT: 10 of 10 runs failed (the crawler's browser isn't installed)". */
@@ -233,8 +245,8 @@ export function issueLine(i: Issue, attempted?: number): string {
 }
 
 /** The most frequent real failure in a list of issues, with the engines it hit. */
-export function topFailure(issues: Issue[]): { kind: string; engines: string[]; count: number } | null {
-  const byKind = new Map<string, { count: number; engines: Set<string> }>();
+export function topFailure(issues: Issue[]): { kind: string; engines: string[]; count: number; detail?: string } | null {
+  const byKind = new Map<string, { count: number; engines: Set<string>; detail?: string }>();
   for (const i of issues) {
     if (isRealOutcome(i.kind)) continue;
     // "Skipped" follows "blocked"; report them as one reason
@@ -242,10 +254,11 @@ export function topFailure(issues: Issue[]): { kind: string; engines: string[]; 
     const cur = byKind.get(kind) || { count: 0, engines: new Set<string>() };
     cur.count += i.count;
     cur.engines.add(i.engine);
+    cur.detail ??= i.detail;
     byKind.set(kind, cur);
   }
   const top = [...byKind.entries()].sort((a, b) => b[1].count - a[1].count)[0];
-  return top ? { kind: top[0], engines: [...top[1].engines], count: top[1].count } : null;
+  return top ? { kind: top[0], engines: [...top[1].engines], count: top[1].count, detail: top[1].detail } : null;
 }
 
 export interface AuditOutcome {
@@ -258,7 +271,7 @@ export interface AuditOutcome {
 /** How one finished audit went, in words, from its captured / failed counts and grouped failures. */
 export function auditOutcome(captured: number, failed: number, issues: Issue[], context: "engines-page" | "elsewhere" = "elsewhere"): AuditOutcome {
   const top = topFailure(issues);
-  const reason = top ? reasonCopy(top.kind, top.engines, context) : null;
+  const reason = top ? reasonCopy(top.kind, top.engines, context, top.detail) : null;
   const total = captured + failed;
   // Everything not answered was only held back (allowances used, resting): a wait, not a failure
   const failing = issues.filter((i) => !isRealOutcome(i.kind));

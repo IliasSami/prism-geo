@@ -1,7 +1,7 @@
 import { ENGINE_IDS } from "@prismgeo/core";
 import { getActiveBrand, getRawDb, getSettings, setSettings } from "@prismgeo/db";
 import { runPendingCalibration } from "./calibrate";
-import { engineRoomVia, runAutopilot } from "./autopilot";
+import { browserOnlyLeft, engineRoomVia, runAutopilot } from "./autopilot";
 import { runTeamQueue, yieldTeamAudit } from "./team-queue";
 import { CrawlerOrchestrator, BatchRunningError, recoverInterruptedBatches, type EngineName } from "./crawler-orchestrator";
 
@@ -103,6 +103,9 @@ interface FollowUp {
   /** ISO time of the next attempt. */
   next: string;
   count: number;
+  /** When the day's audit started, and the questions each engine was to answer in it. */
+  since?: string;
+  targets?: Record<string, string[]>;
 }
 
 interface ScheduleState {
@@ -118,8 +121,9 @@ interface ScheduleState {
 /**
  * IP-limited engines (anonymous Google AIO and Perplexity accept a couple of queries per hour)
  * are not hammered in one burst: an engine that was blocked in the day's slice gets up to
- * FOLLOW_UPS_PER_DAY more small slices, FOLLOW_UP_GAP_MS apart, each asking the prompts that
- * engine has measured longest ago. This spreads the engine's daily budget over the day.
+ * FOLLOW_UPS_PER_DAY more small slices, FOLLOW_UP_GAP_MS apart, each asking only the day's questions
+ * it has not answered yet, as many as it has room for. This spreads the engine's daily budget over
+ * the day. (Asking a whole new slice each time used up the budget the next day's audit needs.)
  */
 export const FOLLOW_UP_GAP_MS = 2 * 60 * 60_000;
 export const FOLLOW_UPS_PER_DAY = 4;
@@ -136,8 +140,23 @@ function blockedEnginesOf(batchId: string): string[] {
   // Also engines held back by their limits: the day's slice often starts while yesterday's uses still
   // fill the rolling 24-hour free budget (and the key routes are spent), so the engine got nothing;
   // a later follow-up asks again as that window frees up
-  const retry = new Set(["blocked", "skipped_after_blocks", "budget_reached", "api_budget_reached"]);
+  const retry = new Set(["blocked", "skipped_after_blocks", "cooling_down", "budget_reached", "api_budget_reached", "no_answer", "error", "network", "skipped_after_network"]);
   return [...new Set(errors.filter((e) => retry.has(e.kind)).map((e) => e.engine))];
+}
+
+/** Of `targets`, the questions each engine still has no result for since `since` ("no AI Overview" is a result). */
+export function missedPromptIds(brandId: string, targets: Record<string, string[]>, since: string): Record<string, string[]> {
+  const db = getRawDb();
+  const done = new Set((db.prepare("SELECT DISTINCT engine, prompt_id FROM prompt_runs WHERE brand_id = ? AND created_at >= ?").all(brandId, since) as Array<{ engine: string; prompt_id: string }>).map((r) => `${r.engine} ${r.prompt_id}`));
+  for (const b of db.prepare("SELECT errors_json FROM crawl_batches WHERE brand_id = ? AND created_at >= ?").all(brandId, since) as Array<{ errors_json: string | null }>) {
+    try {
+      for (const f of JSON.parse(b.errors_json || "[]") as Array<{ engine: string; promptId?: string | null; kind: string }>) if (f.promptId && f.kind === "no_ai_overview") done.add(`${f.engine} ${f.promptId}`);
+    } catch {
+      // unreadable row: its questions count as missed
+    }
+  }
+  const active = new Set((db.prepare("SELECT id FROM prompts WHERE brand_id = ? AND active = 1").all(brandId) as Array<{ id: string }>).map((p) => p.id));
+  return Object.fromEntries(Object.entries(targets).map(([engine, ids]) => [engine, ids.filter((id) => active.has(id) && !done.has(`${engine} ${id}`))] as const).filter(([, ids]) => ids.length));
 }
 
 function updateState(fn: (s: ScheduleState) => ScheduleState): void {
@@ -188,28 +207,35 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
     const engines = ALL_ENGINES.filter((e) => engineSettings[e] !== false);
     const perDay = Math.min(200, Math.max(1, Number(settings.schedulePromptsPerDay ?? 15)));
     const sampleSize = Math.min(5, Math.max(1, Number(settings.sampleSize ?? 1)));
-    const scheduleFollowUp = (brandId: string, batchId: string | null, count: number, waiting: string[] = []) => {
-      const blocked = [...new Set([...waiting, ...(batchId ? blockedEnginesOf(batchId).filter((e) => (engines as string[]).includes(e)) : [])])];
+    const scheduleFollowUp = (brandId: string, batchId: string | null, count: number, waiting: string[] = [], day: Pick<FollowUp, "since" | "targets"> = {}) => {
+      const missed = missedPromptIds(brandId, day.targets ?? {}, day.since ?? now.toISOString());
+      const blocked = [...new Set([...waiting, ...(batchId ? blockedEnginesOf(batchId).filter((e) => (engines as string[]).includes(e)) : [])])].filter((e) => missed[e]);
       updateState((s) => {
         const followUps = { ...(s.followUps || {}) };
         if (blocked.length === 0 || count >= FOLLOW_UPS_PER_DAY) delete followUps[brandId];
-        else followUps[brandId] = { date: local.date, engines: blocked, next: new Date(now.getTime() + FOLLOW_UP_GAP_MS).toISOString(), count };
+        else followUps[brandId] = { date: local.date, engines: blocked, next: new Date(now.getTime() + FOLLOW_UP_GAP_MS).toISOString(), count, ...day };
         return { ...s, followUps };
       });
     };
 
     /** Looks again after the usual gap; counts as one of the day's follow-ups, so it ends as before. */
-    const postpone = (brandId: string, f: FollowUp, waiting: string[]) => scheduleFollowUp(brandId, null, f.count + 1, waiting);
+    const postpone = (brandId: string, f: FollowUp, waiting: string[]) => scheduleFollowUp(brandId, null, f.count + 1, waiting, { since: f.since, targets: f.targets });
 
     // Follow-up slices for engines that were rate-limited earlier today
     for (const [brandId, f] of dueFollowUps) {
-      const followEngines = engines.filter((e) => f.engines.includes(e));
+      const missed = missedPromptIds(brandId, f.targets ?? {}, f.since ?? now.toISOString());
+      const followEngines = engines.filter((e) => f.engines.includes(e) && missed[e]);
       if (followEngines.length === 0) {
         scheduleFollowUp(brandId, null, FOLLOW_UPS_PER_DAY);
         continue;
       }
       // Allowances still used up: an audit now would ask nothing and be listed as failed
-      const ready = followEngines.filter((e) => engineRoomVia(e, brandId, now.getTime()).room > 0);
+      const promptIdsByEngine: Record<string, string[]> = {};
+      for (const e of followEngines) {
+        const ids = missed[e].slice(0, Math.floor(engineRoomVia(e, brandId, now.getTime()).room / sampleSize));
+        if (ids.length) promptIdsByEngine[e] = ids;
+      }
+      const ready = followEngines.filter((e) => promptIdsByEngine[e]);
       if (ready.length === 0) {
         postpone(brandId, f, followEngines);
         continue;
@@ -217,13 +243,13 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
       try {
         const batchId = await CrawlerOrchestrator.executeBatch({
           brandId,
-          promptIdsByEngine: stalestPromptIdsByEngine(brandId, ready, perDay),
+          promptIdsByEngine,
           engines: ready,
           sampleSize,
           onStarted: (id) => noteBatch(id, true),
         });
         // Engines left out this time stay on the list for the next one
-        scheduleFollowUp(brandId, batchId, f.count + 1, followEngines.filter((e) => !ready.includes(e)));
+        scheduleFollowUp(brandId, batchId, f.count + 1, followEngines.filter((e) => !ready.includes(e)), { since: f.since, targets: f.targets });
       } catch (err) {
         if (err instanceof BatchRunningError) continue; // retried on the next check
         console.error("[Scheduler] Follow-up slice failed:", (err as Error).message);
@@ -238,9 +264,27 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
     let pending = 0;
     for (const brand of brands) {
       if (doneToday(brand.id)) continue;
-      const promptIdsByEngine = stalestPromptIdsByEngine(brand.id, engines, perDay);
-      if (Object.values(promptIdsByEngine).every((ids) => ids.length === 0)) {
+      const targets = stalestPromptIdsByEngine(brand.id, engines, perDay);
+      // An engine with only its free browser is asked what that allows: at most its daily budget, and
+      // now only what the last 24 hours left of it. The rest follows later today, as room frees up
+      const promptIdsByEngine: Record<string, string[]> = {};
+      const later: string[] = [];
+      for (const e of engines) {
+        const free = browserOnlyLeft(e, now.getTime());
+        if (free) targets[e] = targets[e].slice(0, Math.max(1, Math.floor(free.perDay / sampleSize)));
+        const ids = free ? targets[e].slice(0, Math.floor(free.left / sampleSize)) : targets[e];
+        if (ids.length) promptIdsByEngine[e] = ids;
+        if (ids.length < targets[e].length) later.push(e);
+      }
+      const day = { since: now.toISOString(), targets };
+      if (Object.values(targets).every((ids) => ids.length === 0)) {
         markStarted(brand.id);
+        continue;
+      }
+      const askNow = engines.filter((e) => promptIdsByEngine[e]);
+      if (askNow.length === 0) {
+        markStarted(brand.id);
+        scheduleFollowUp(brand.id, null, 0, later, day);
         continue;
       }
       console.log(`[Scheduler] Daily rolling audit for ${brand.name}: ${perDay} stalest prompts per engine`);
@@ -248,14 +292,14 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
         const batchId = await CrawlerOrchestrator.executeBatch({
           brandId: brand.id,
           promptIdsByEngine,
-          engines: [...engines],
+          engines: askNow,
           sampleSize,
           onStarted: (id) => {
             markStarted(brand.id);
             noteBatch(id);
           },
         });
-        scheduleFollowUp(brand.id, batchId, 0);
+        scheduleFollowUp(brand.id, batchId, 0, later, day);
       } catch (err) {
         if (err instanceof BatchRunningError) {
           pending++;

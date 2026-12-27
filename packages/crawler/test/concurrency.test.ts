@@ -56,3 +56,54 @@ test("a DataForSEO batch runs requests in parallel and stores every answer exact
     globalThis.fetch = original;
   }
 });
+
+/** The free Google browser in place of the real one; returns the questions it was asked. */
+async function fakeGoogleBrowser(run: () => Promise<void>): Promise<string[]> {
+  const { GoogleAioCrawler } = await import("../src/engines/google-aio");
+  const real = GoogleAioCrawler.execute;
+  const asked: string[] = [];
+  (GoogleAioCrawler as any).execute = async (q: string) => {
+    asked.push(q);
+    return { engine: "google_aio", query: q, responseText: `For "${q}", Northwind Voice calls shoppers who left their cart, and Talkly is an alternative with a monthly plan.`, citations: [], subQueries: [], executionMs: 1, captureMethod: "browser" };
+  };
+  const original = globalThis.fetch;
+  setSettings("engine_settings", { mode: "hybrid", keysFirst: ["google_aio"] });
+  try {
+    await run();
+  } finally {
+    (GoogleAioCrawler as any).execute = real;
+    globalThis.fetch = original;
+    setSettings("crawler_settings", {});
+  }
+  return asked;
+}
+const batchOf = (id: string) => sqlite.prepare("SELECT completed_runs, failed_runs, errors_json FROM crawl_batches WHERE id = ?").get(id) as { completed_runs: number; failed_runs: number; errors_json: string };
+
+test("keys spent while questions run side by side: every one of them goes to the free browser, none is dropped", async () => {
+  const asked = await fakeGoogleBrowser(async () => {
+    setSettings("crawler_settings", { paidDailyLimitUsd: 0 });
+    globalThis.fetch = (async () => assert.fail("nothing is paid for")) as typeof fetch;
+    const b = batchOf(await CrawlerOrchestrator.executeBatch({ brandId: "b1", engines: ["google_aio"], sampleSize: 1, pacingScale: 0 }));
+    assert.deepEqual([b.completed_runs, b.failed_runs, b.errors_json], [10, 0, "[]"]);
+  });
+  assert.equal(new Set(asked).size, 10);
+  assert.equal(asked.length, 10, "each question asked once");
+});
+
+test("a question the data provider fails on is asked in the free browser; the others stay with the provider", async () => {
+  const broken = ["question 3", "question 7"];
+  const asked = await fakeGoogleBrowser(async () => {
+    setSettings("crawler_settings", { paidDailyLimitUsd: 100 });
+    globalThis.fetch = (async (_url: string, init: RequestInit) => {
+      const kw = JSON.parse(String(init.body))[0].keyword as string;
+      if (broken.some((q) => kw.endsWith(q))) return new Response(JSON.stringify({ status_code: 20000, tasks: [{ status_code: 40101, status_message: "Internal SE Server Error." }] }));
+      const markdown = `For "${kw}", Northwind Voice is a good option for Shopify brands that want calls to abandoned checkouts; Talkly is an alternative.`;
+      return new Response(JSON.stringify({ status_code: 20000, cost: 0.004, tasks: [{ status_code: 20000, cost: 0.004, result: [{ items: [{ type: "ai_overview", markdown, references: [] }] }] }] }));
+    }) as typeof fetch;
+    const id = await CrawlerOrchestrator.executeBatch({ brandId: "b1", engines: ["google_aio"], sampleSize: 1, pacingScale: 0 });
+    assert.deepEqual([batchOf(id).completed_runs, batchOf(id).errors_json], [10, "[]"]);
+    const by = sqlite.prepare("SELECT capture_method AS m, COUNT(*) AS n FROM prompt_runs WHERE batch_id = ? GROUP BY 1 ORDER BY 1").all(id).map((r) => ({ ...(r as object) }));
+    assert.deepEqual(by, [{ m: "browser", n: 2 }, { m: "provider", n: 8 }]);
+  });
+  assert.deepEqual(asked.map((q) => q.slice(-10)).sort(), broken);
+});

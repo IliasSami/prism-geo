@@ -714,6 +714,12 @@ export class CrawlerOrchestrator {
         let keyRejected = false;
         /** Every key route's allowance for today is used: the browser carries on alone. */
         let apiSpent = false;
+        /** Questions a key route failed on: asked in the free browser after the others. */
+        const providerFailed: Array<{ prompt: (typeof rawPrompts)[number]; runIdx: number; failure: RunFailure }> = [];
+        let browserLater = false;
+        /** Hybrid: the free browser may take over a question a key route could not answer. */
+        const browserRoom = () =>
+          mode === "hybrid" && engine !== "google_ai_mode" && plans.get(engine)!.browser && !browserCoolingDown(engine) && !(pacingScale > 0 && budgetExhausted(engine, usesSignedIn(engine))?.window === "day");
         /** Hybrid mode with a usable key: a failing browser falls back to the API instead of waiting. */
         const keyUsable = () => mode === "hybrid" && apiAllowed(engine) && !keyRejected && !apiSpent;
         /**
@@ -858,12 +864,19 @@ export class CrawlerOrchestrator {
               return;
             }
           }
+          const startedViaApi = viaApi;
           if (!firstQuery) await pause();
           firstQuery = false;
           if (stopRequests.has(batchId)) {
             stopped = { kind: "stopped", message: "Not run: the audit was stopped" };
             skipped++;
             await recordFailure({ engine, promptId: prompt.id, kind: "stopped", message: stopped.message }, { quiet: true });
+            return;
+          }
+
+          // Handed back to the browser during the pause: asked there, one page at a time
+          if (startedViaApi && !viaApi) {
+            items.push({ prompt, runIdx });
             return;
           }
 
@@ -880,7 +893,9 @@ export class CrawlerOrchestrator {
             if (engine === "google_aio") return GoogleAioCrawler.execute(prompt.queryText, browser, { country: targetCountry, language: providerOptions.language, place: place || searchLocation });
             throw new Error(`Unknown engine: ${engine}`);
           };
-          const runEngine = (): Promise<EngineAnswer> => (viaApi ? runApiEngine(engine as ApiEngine, prompt.queryText, apiKeys, providerOptions) : runBrowser());
+          // Fixed for this question: another worker may hand the engine back to the browser meanwhile
+          const viaKeys = viaApi;
+          const runEngine = (): Promise<EngineAnswer> => (viaKeys ? runApiEngine(engine as ApiEngine, prompt.queryText, apiKeys, providerOptions) : runBrowser());
           // The first question after a person completed a step tells whether it worked
           const afterPerson = justCleared;
           justCleared = null;
@@ -943,7 +958,7 @@ export class CrawlerOrchestrator {
               }
             }
           } catch (runErr) {
-            const failure = { ...classifyFailure(engine, prompt.id, runErr), route: viaApi ? "api" : "browser" } as RunFailure;
+            const failure = { ...classifyFailure(engine, prompt.id, runErr), route: viaKeys || viaApi ? "api" : "browser" } as RunFailure;
             if (stillShown) {
               const label = ENGINES[engine].label;
               failure.message = `The ${afterPerson === "sign_in" ? "sign-in" : "human check"} was completed in the window, but ${label} still shows it to the automated browser; use a key or capture by hand (${failure.message})`;
@@ -963,15 +978,25 @@ export class CrawlerOrchestrator {
             }
             // Every key route's allowance for today is used (SerpApi's share, the paid cap). Hybrid: the
             // free browser takes the engine back while it still has room, and this question is asked there
-            if (failure.kind === "api_budget_reached" && viaApi) {
-              const browserRoom = mode === "hybrid" && engine !== "google_ai_mode" && plans.get(engine)!.browser && !browserCoolingDown(engine) && !(pacingScale > 0 && budgetExhausted(engine, usesSignedIn(engine))?.window === "day");
-              if (browserRoom) {
+            if (failure.kind === "api_budget_reached" && viaKeys) {
+              // A parallel question already handed the engine back: this one follows it to the browser
+              if (apiSpent && !viaApi) {
+                items.push({ prompt, runIdx });
+                return;
+              }
+              if (browserRoom()) {
                 console.warn(`[CrawlerOrchestrator] ${engine}: key routes spent for today (${failure.message}); continuing in the browser`);
                 viaApi = false;
                 apiSpent = true;
                 items.push({ prompt, runIdx });
                 return;
               }
+            }
+            // The provider failed on this question (seen daily: DataForSEO "Internal SE Server Error"), after
+            // the retry too: the free browser asks it once the key routes are done, while it has room
+            if (viaKeys && !browserLater && (failure.kind === "error" || failure.kind === "no_answer") && browserRoom()) {
+              providerFailed.push({ prompt, runIdx, failure });
+              return;
             }
             // A human check or sign-in: hold this engine for a person, then ask the question again
             // Judged on the browser's own reason: a key route's "429 no credit" must not read as a rate limit
@@ -1083,6 +1108,33 @@ export class CrawlerOrchestrator {
             }
           })
         );
+        const browserOneByOne = async () => {
+          while (next < items.length) {
+            const { prompt, runIdx } = items[next++];
+            await processItem(prompt, runIdx).catch(async (err) => {
+              stopped ??= { kind: "error", message: `Not run: ${ENGINES[engine].label} stopped after an unexpected error (${(err as Error)?.message || err})` };
+              await recordFailure({ engine, promptId: prompt.id, kind: "error", message: (err as Error)?.message || String(err) });
+            });
+          }
+        };
+        // Questions handed back after the first worker had already finished
+        await browserOneByOne();
+        if (providerFailed.length) {
+          browserLater = true;
+          // Not again through the keys that just failed, and nobody is called to the bell for a second try
+          apiSpent = true;
+          viaApi = false;
+          holdsUsed = MAX_PERSON_HOLDS;
+          for (const { prompt, runIdx, failure } of providerFailed) {
+            if (stopped || paused || stopRequests.has(batchId) || !browserRoom()) {
+              await recordFailure(failure);
+              continue;
+            }
+            console.warn(`[CrawlerOrchestrator] ${engine}: ${failure.message}; asking in the free browser instead`);
+            items.push({ prompt, runIdx });
+            await browserOneByOne();
+          }
+        }
         // Assigned inside the workers, which control-flow analysis does not follow
         const stopReason = stopped as { kind: RunFailure["kind"] } | null;
         if (skipped > 0) console.warn(`[CrawlerOrchestrator] ${engine}: ${skipped} runs not attempted (${stopReason?.kind || "still blocked after cool-downs"})`);

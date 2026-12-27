@@ -317,10 +317,10 @@ test("a follow-up starts no audit while the allowances are used, and asks only e
   const real = CrawlerOrchestrator.executeBatch;
   CrawlerOrchestrator.executeBatch = fake(() => true) as typeof real;
   const left = () => (sqlite.prepare("SELECT value_json FROM system_settings WHERE key = 'schedule_state'").get() as { value_json: string }).value_json;
-  const due = (count: number) => setSettings("schedule_state", { lastRunDate: "2026-11-02", followUps: { b1: { date: "2026-11-02", engines: ["perplexity", "chatgpt"], next: new Date(noon - 1000).toISOString(), count } } });
+  const due = (count: number) => setSettings("schedule_state", { lastRunDate: "2026-11-02", followUps: { b1: { date: "2026-11-02", engines: ["perplexity", "chatgpt"], next: new Date(noon - 1000).toISOString(), count, since: "2026-11-02T09:00:00.000Z", targets: { perplexity: ["p1", "p2"], chatgpt: ["p1", "p2"] } } } });
   const settings = { scheduleEnabled: true, scheduleHour: 9, scheduleTimeZone: "UTC", schedulePromptsPerDay: 2 };
   try {
-    setSettings("engine_settings", { mode: "hybrid", keysFirst: ["chatgpt", "perplexity"] });
+    setSettings("engine_settings", { mode: "byok" }); // no free browser to carry on with
     setSettings("byok_api_keys", { dataforseo: "a:b" });
     setSettings("crawler_settings", { ...settings, paidDailyLimitUsd: 0 });
     due(0);
@@ -343,5 +343,44 @@ test("a follow-up starts no audit while the allowances are used, and asks only e
     CrawlerOrchestrator.executeBatch = real;
     setSettings("byok_api_keys", {});
     setSettings("browser_blocks", {});
+  }
+});
+
+test("follow-ups ask only the day's questions still without a result; a browser-only engine is asked what its free budget allows", async () => {
+  const { CrawlerOrchestrator } = await import("../src/queue/crawler-orchestrator");
+  const { missedPromptIds } = await import("../src/queue/scheduler");
+  const real = CrawlerOrchestrator.executeBatch;
+  const asked: Array<Record<string, string[]>> = [];
+  let failed = "";
+  const since = "2030-12-01T09:00:00.000Z";
+  const state = () => JSON.parse((sqlite.prepare("SELECT value_json FROM system_settings WHERE key = 'schedule_state'").get() as { value_json: string }).value_json);
+  CrawlerOrchestrator.executeBatch = (async (o: { promptIdsByEngine: Record<string, string[]>; onStarted?: (id: string) => void }) => {
+    const id = `day${asked.length}`;
+    asked.push(o.promptIdsByEngine);
+    // The provider fails on chatgpt's first question; everything else is answered
+    failed ||= o.promptIdsByEngine.chatgpt[0];
+    sqlite.prepare("INSERT INTO crawl_batches (id, brand_id, status, created_at, errors_json) VALUES (?, 'b1', 'completed', ?, ?)").run(id, since, JSON.stringify(asked.length === 1 ? [{ engine: "chatgpt", promptId: failed, kind: "error", message: "Internal SE Server Error" }] : []));
+    for (const [engine, ids] of Object.entries(o.promptIdsByEngine))
+      for (const p of ids) if (!(asked.length === 1 && engine === "chatgpt" && p === failed)) sqlite.prepare("INSERT INTO prompt_runs (id, brand_id, batch_id, prompt_id, engine, run_index, response_text, capture_method, created_at) VALUES (?, 'b1', ?, ?, ?, 0, 'x', 'browser', ?)").run(`${id}-${engine}-${p}`, id, p, engine, since);
+    o.onStarted?.(id);
+    return id;
+  }) as unknown as typeof real;
+  try {
+    setSettings("browser_blocks", {});
+    setSettings("engine_settings", { mode: "hybrid", keysFirst: ["chatgpt"], browserOnly: ["perplexity"], gemini: false, copilot: false, google_aio: false, google_ai_mode: false });
+    setSettings("byok_api_keys", { dataforseo: "a:b" });
+    setSettings("crawler_settings", { scheduleEnabled: true, scheduleHour: 9, scheduleTimeZone: "UTC", schedulePromptsPerDay: 2, paidDailyLimitUsd: 100 });
+    setSettings("schedule_state", {});
+    await runScheduledAuditsIfDue(new Date(since));
+    assert.deepEqual(Object.keys(asked[0]).sort(), ["chatgpt", "perplexity"]);
+    assert.deepEqual(state().followUps.b1.engines, ["chatgpt"], "a provider failure is followed up; an engine that answered everything is not");
+    await runScheduledAuditsIfDue(new Date(Date.parse(since) + 2 * 3_600_000 + 1000));
+    assert.deepEqual(asked[1], { chatgpt: [failed] }, "only the missing question");
+    assert.deepEqual(state().followUps, {}, "nothing is left to ask today");
+    assert.deepEqual(missedPromptIds("b1", { chatgpt: [failed], gemini: [failed] }, since), { gemini: [failed] });
+  } finally {
+    CrawlerOrchestrator.executeBatch = real;
+    setSettings("byok_api_keys", {});
+    setSettings("schedule_state", {});
   }
 });

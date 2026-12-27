@@ -49,3 +49,33 @@ test("a resting Google browser route with a SerpApi key waits for the plan's sha
   setSettings("serpapi_ledger:k", { day: "2026-11-02", usedToday: 2, leftAtDayStart: 229, perMonth: 250, checkedAt: new Date(now).toISOString(), left: 227 });
   assert.deepEqual(engineRoom("google_aio", "b1", now + 60_000), { room: 5, waiting: null });
 });
+
+test("a Gemini key without quota is not counted as room, also after its pause, until it has answered", async () => {
+  const { runApiEngine, ApiKeyRejectedError } = await import("../src/engines/api-engines");
+  const { clearPaidRouteEmpty } = await import("../src/engines/cost-ladder");
+  const original = globalThis.fetch;
+  const keys = { gemini: "g-test-00000001", dataforseo: "a:b" };
+  setSettings("byok_api_keys", keys);
+  setSettings("crawler_settings", { paidDailyLimitUsd: 0 });
+  setSettings("engine_settings", { mode: "byok" });
+  let calls = 0;
+  try {
+    assert.equal(engineRoom("gemini", "b1").room, 50, "a new key is given a chance");
+    globalThis.fetch = (async () => (calls++, new Response(JSON.stringify({ error: { code: 429, message: "You exceeded your current quota, please check your plan and billing details." } }), { status: 429 }))) as typeof fetch;
+    await assert.rejects(runApiEngine("gemini", "q", { gemini: keys.gemini }), (e: Error) => e instanceof ApiKeyRejectedError && /free keys have none/.test(e.message));
+    await assert.rejects(runApiEngine("gemini", "q", { gemini: keys.gemini }), ApiKeyRejectedError);
+    assert.equal(calls, 1, "the second question is not sent");
+    await assert.rejects(runApiEngine("gemini", "q", keys), (e: Error) => /free keys have none.* · .*switched off/.test(e.message), "both reasons are named");
+    for (const later of [0, 24 * 3_600_000]) assert.equal(engineRoom("gemini", "b1", Date.now() + later).room, 0);
+
+    // Google's per-minute limit uses the same words: it passes in a minute and marks nothing
+    clearPaidRouteEmpty("gemini");
+    globalThis.fetch = (async () => new Response(JSON.stringify({ error: { code: 429, message: "You exceeded your current quota", details: [{ quotaId: "GenerateRequestsPerMinutePerProjectPerModel-FreeTier" }] } }), { status: 429 })) as typeof fetch;
+    await assert.rejects(runApiEngine("gemini", "q", { gemini: keys.gemini }), /rate limit reached/);
+    assert.equal(engineRoom("gemini", "b1").room, 50);
+  } finally {
+    globalThis.fetch = original;
+    setSettings("byok_api_keys", {});
+    setSettings("crawler_settings", {});
+  }
+});

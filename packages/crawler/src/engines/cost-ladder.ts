@@ -7,7 +7,8 @@ import { ApiBudgetError } from "./serpapi-quota";
  *   1. free     the browser on this computer (logged out or signed in), within its safe budgets
  *               (budgets.ts), while it is not resting after a block and its answers are usable
  *   2. quota    free allowances of saved keys: SerpApi's free plan (shared out per day, see
- *               serpapi-quota.ts) and a Google AI Studio (Gemini API) key's free tier
+ *               serpapi-quota.ts) and a Gemini API key's own quota (free keys have
+ *               none for answers with web search; checked 2026-12-27)
  *   3. paid     pay-as-you-go: DataForSEO, OpenAI, a Perplexity key, Apify; capped per day by
  *               Settings → Schedule → "Paid answers, at most per day" (paidDailyLimitUsd)
  *
@@ -19,7 +20,7 @@ import { ApiBudgetError } from "./serpapi-quota";
 export type RouteKind = "dataforseo" | "gemini" | "openai" | "perplexity" | "serpapi" | "apify";
 export type CostTier = "quota" | "paid";
 
-/** Which routes cost money per answer. SerpApi's free plan and Gemini's free tier do not. */
+/** Which routes cost money per answer. SerpApi's free plan does not; a Gemini key's own quota is billed by Google. */
 export const ROUTE_TIER: Record<RouteKind, CostTier> = { serpapi: "quota", gemini: "quota", dataforseo: "paid", openai: "paid", perplexity: "paid", apify: "paid" };
 
 /**
@@ -41,6 +42,8 @@ export function paidDailyLimitUsd(): number {
 
 /** The daily paid cap is reached (or paid routes are off): the engine waits for tomorrow or the browser. */
 export class PaidBudgetError extends ApiBudgetError {}
+/** A free key route that was refused for lack of quota recently, and is not asked again until later. */
+export class FreeRouteEmptyError extends Error {}
 
 /**
  * A paid route whose account refused for lack of money (DataForSEO 40200 "Payment Required") is
@@ -74,6 +77,12 @@ export function paidRouteEmpty(kind: RouteKind, now = new Date(), id?: string): 
   if (each.some((m) => !m)) return null;
   return each.sort((a, b) => a!.until.localeCompare(b!.until))[0];
 }
+
+/**
+ * True when every saved key of a route was refused for lack of quota the last time it was asked, also
+ * after the pause: one call may check again, but nothing should be planned on it until it has answered.
+ */
+export const refusedLastTime = (kind: RouteKind): boolean => paidRouteEmpty(kind, new Date(0)) !== null;
 
 /** The saved logins of a route kind, as the ids empty marks use (last 8 characters). */
 function savedLogins(kind: RouteKind): string[] {
@@ -121,8 +130,9 @@ export function paidRoomTodayUsd(now = new Date()): number {
  */
 export function admitPaidCall(kind: RouteKind, now = new Date(), id?: string): () => void {
   const est = ESTIMATED_COST_USD[kind] ?? 0;
-  if (ROUTE_TIER[kind] !== "paid") return () => {};
   const empty = paidRouteEmpty(kind, now, id);
+  if (empty && ROUTE_TIER[kind] !== "paid") throw new FreeRouteEmptyError(`${empty.reason} (checked again after ${empty.until.slice(11, 16)} UTC)`);
+  if (ROUTE_TIER[kind] !== "paid") return () => {};
   if (empty) throw new PaidBudgetError(`${empty.reason} (checked again after ${empty.until.slice(11, 16)} UTC)`);
   const limit = paidDailyLimitUsd();
   if (limit <= 0) throw new PaidBudgetError("Paid answers are switched off (Settings → Schedule → paid answers per day is $0)");

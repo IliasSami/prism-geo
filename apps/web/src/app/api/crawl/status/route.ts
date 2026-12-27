@@ -84,7 +84,7 @@ export const GET = route("crawl/status", async (request: Request) => {
   const percent = !running ? 100 : totalRuns > 0 ? Math.min(99, Math.round(((completedRuns + failedRuns) / totalRuns) * 100)) : 0;
 
   // Why runs failed, grouped per engine, with what the user can do about it
-  const issues = new Map<string, { engine: string; kind: string; count: number; example: string; remedy: string | null }>();
+  const issues = new Map<string, { engine: string; kind: string; count: number; example: string; detail: string; remedy: string | null }>();
   let failures: Array<{ engine: string; kind: string; message: string }> = [];
   try {
     failures = JSON.parse(batch.errors_json || "[]");
@@ -95,7 +95,7 @@ export const GET = route("crawl/status", async (request: Request) => {
     const key = `${f.engine}:${f.kind}`;
     const cur = issues.get(key);
     if (cur) cur.count++;
-    else issues.set(key, { engine: f.engine, kind: f.kind, count: 1, example: String(f.message || "").slice(0, 200), remedy: engineRemedy(f.engine, f.kind) });
+    else issues.set(key, { engine: f.engine, kind: f.kind, count: 1, example: String(f.message || "").slice(0, 200), detail: String(f.message || "").slice(0, 600), remedy: engineRemedy(f.engine, f.kind) });
   }
 
   // Which question is being asked, and why an engine failed, is for people who see the engines
