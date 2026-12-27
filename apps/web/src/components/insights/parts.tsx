@@ -86,10 +86,12 @@ export function LastAuditFailed({ latest }: { latest: LatestAudit | null }) {
   if (!latest || latest.captured > 0) return null;
   const r = latest.outcome.reason;
   const held = latest.outcome.tone !== "danger";
+  // A few questions waiting for the next allowance, on a day that brought answers, is not news for every page
+  if (held && latest.recentAnswers > 0) return null;
   return (
     <Notice
       tone={held ? "warning" : "danger"}
-      title={held ? `Your last audit (${formatWhen(latest.at)}) was held back for today's allowances` : `Your last audit (${formatWhen(latest.at)}) got no answers`}
+      title={held ? `Your last audit (${formatWhen(latest.at)}) is waiting for the next allowance` : `Your last audit (${formatWhen(latest.at)}) got no answers`}
       action={
         <Can do="view.engines">
           <Link href="/engines" className={buttonClass("secondary", "sm")}>

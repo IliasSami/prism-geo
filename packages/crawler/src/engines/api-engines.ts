@@ -1,6 +1,6 @@
 import { EngineBlockedError, assertRealAnswer, cleanCitationUrl, type EngineAnswer } from "./browser-session";
 import { ApiBudgetError, noteSerpApiAccountError, serpApiKeys, spendSerpApi } from "./serpapi-quota";
-import { ESTIMATED_COST_USD, PaidBudgetError, ROUTE_TIER, admitPaidCall, clearPaidRouteEmpty, markPaidRouteEmpty } from "./cost-ladder";
+import { ESTIMATED_COST_USD, FreeRouteEmptyError, PaidBudgetError, ROUTE_TIER, admitPaidCall, clearPaidRouteEmpty, markPaidRouteEmpty } from "./cost-ladder";
 import { NoAiOverviewError } from "./google-aio";
 import { ProviderAccountError, markdownToText, organicFrom, runDataForSeo, type DataForSeoOptions } from "./dataforseo";
 
@@ -9,8 +9,9 @@ import { ProviderAccountError, markdownToText, organicFrom, runDataForSeo, type 
  *
  * API answers come from the same model families with live web search, but without the consumer
  * app's personalisation and system prompt, so runs are stored with capture_method = 'api' and can
- * be told apart from browser captures. Gemini's API has a free tier (Google AI Studio key) that
- * includes Google Search grounding, which also returns the real search queries the model issued.
+ * be told apart from browser captures. Gemini's API answers with Google Search grounding, which also
+ * returns the real search queries the model issued; free keys have no quota for it on current models
+ * (checked 2026-12-27), so the key needs billing.
  * Google AI Overviews has no official API; SerpApi (free monthly tier) returns the Overview from
  * its own infrastructure, which avoids the "unusual traffic" blocks a single IP gets.
  */
@@ -33,7 +34,7 @@ export type ApiRoute =
 
 /**
  * The key routes that can answer an engine, cheapest first (see cost-ladder.ts): free allowances
- * (SerpApi's free plan, a Gemini AI Studio key's free tier) before pay-as-you-go routes, and among
+ * (SerpApi's free plan, a Gemini key's own quota) before pay-as-you-go routes, and among
  * paid routes the one with the lowest price per answer first. DataForSEO captures what the consumer
  * interface showed, so it is also the most faithful paid route for ChatGPT, Gemini and Google. For
  * Perplexity both routes are the Sonar API; the user's own key has no provider fee, so it goes first.
@@ -146,6 +147,8 @@ async function postJson(tag: string, url: string, headers: Record<string, string
   const text = await res.text();
   if (!res.ok) {
     const detail = text.slice(0, 300).replace(/\s+/g, " ");
+    // Google words its per-minute limit like a used-up quota: only the limit's name tells them apart
+    if (res.status === 429 && /PerMinute/i.test(text)) throw new EngineBlockedError(`[${tag}] API rate limit reached (429): ${detail}`);
     // No credit is not a rate limit: waiting a minute cannot help, a top-up can
     if (res.status === 402 || (res.status === 429 && /insufficient_quota|credit_balance_exhausted|no credits remaining|exceeded your current quota/i.test(text))) {
       throw new ApiCreditError(`[${tag}] The account has no credit left (${res.status}): ${detail}`);
@@ -468,10 +471,16 @@ async function runRoute(engine: ApiEngine, route: ApiRoute, query: string, provi
         markPaidRouteEmpty(route.kind, reason, new Date(), loginId);
         throw new PaidBudgetError(`${reason} (${err.message})`);
       }
-      if (err instanceof ApiCreditError) throw new ApiKeyRejectedError(err.message);
+      if (err instanceof ApiCreditError) {
+        // Free Gemini keys have no web search on current models (checked 2026-12-27), so every question
+        // is refused. Remembered too: the planner must not count on a route that never answers
+        const reason = `${ROUTE_LABEL[route.kind]} key has no quota for answers with web search (free keys have none; it needs billing at aistudio.google.com)`;
+        markPaidRouteEmpty(route.kind, reason, new Date(), loginId);
+        throw new ApiKeyRejectedError(`${reason} (${err.message})`);
+      }
       throw err;
     }
-    if (ROUTE_TIER[route.kind] === "paid") clearPaidRouteEmpty(route.kind, loginId);
+    if (ROUTE_TIER[route.kind] === "paid" || route.kind === "gemini") clearPaidRouteEmpty(route.kind, loginId);
     // Paid routes that report no price are charged at a deliberately high estimate (cost-ladder.ts)
     return ROUTE_TIER[route.kind] === "paid" && !(Number(result.costUsd) > 0) ? { ...result, costUsd: ESTIMATED_COST_USD[route.kind], costEstimated: true } : result;
   } finally {
@@ -504,6 +513,7 @@ export async function runApiEngine(engine: ApiEngine, query: string, keys: ApiKe
       break;
     } catch (err) {
       if (err instanceof ApiBudgetError) budgetErrs.push(err);
+      else if (err instanceof FreeRouteEmptyError) keyErr = new ApiKeyRejectedError(err.message);
       else if (err instanceof ApiKeyRejectedError) keyErr = err;
       // A key's rate limit or quota (429) is that key's allowance, not the question's outcome: the
       // next saved key (or the next route) answers; with none left the engine is reported as limited
@@ -517,7 +527,7 @@ export async function runApiEngine(engine: ApiEngine, query: string, keys: ApiKe
     // callers still see a spent paid route as one.
     const last = budgetErrs.at(-1);
     if (last) {
-      const earlier = [...new Set(budgetErrs.slice(0, -1).map((e) => e.message))].filter((m) => m !== last.message);
+      const earlier = [...new Set([...budgetErrs.slice(0, -1), ...(keyErr ? [keyErr] : [])].map((e) => e.message))].filter((m) => m !== last.message);
       if (earlier.length) last.message = [...earlier, last.message].join(" · ");
       throw last;
     }

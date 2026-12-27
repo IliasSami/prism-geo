@@ -6,10 +6,10 @@ import { teamAuditActive } from "./team-queue";
 import { getCalibration } from "./calibrate";
 import { openActionFor } from "./action-requests";
 import { browserCoolingDown } from "../engines/block-memory";
-import { budgetExhausted, budgetLeftToday } from "../engines/budgets";
+import { budgetExhausted, budgetLeftToday, enginePolicy } from "../engines/budgets";
 import { isProfileConnected } from "../engines/profiles";
 import { apiRouteFor, apiRoutesFor, type ApiKeys } from "../engines/api-engines";
-import { paidAnswersLeftToday, paidRouteEmpty } from "../engines/cost-ladder";
+import { paidAnswersLeftToday, paidRouteEmpty, refusedLastTime } from "../engines/cost-ladder";
 import { refreshSerpApiQuota, serpApiBudgetState } from "../engines/serpapi-quota";
 import { chatGptSignedInUsable } from "../engines/chatgpt";
 import { notifyDesktop } from "../engines/notify";
@@ -127,7 +127,8 @@ export function engineRoomVia(engine: EngineName, brandId: string, now = Date.no
       const b = serpApiBudgetState(new Date(now));
       quota = Math.max(0, b.allowanceToday - b.usedToday);
     }
-    if (kinds.includes("gemini")) quota = Math.max(quota, PAID_SLICE); // the free tier has its own per-minute limits
+    // Not while every saved Gemini key is refused for lack of quota (free keys have no web search)
+    if (kinds.includes("gemini") && !refusedLastTime("gemini")) quota = Math.max(quota, PAID_SLICE); // the free tier has its own per-minute limits
     const hasPaid = kinds.some((k) => k !== "serpapi" && k !== "gemini");
     const left = quota + paidAnswersLeftToday(kinds, new Date(now));
     const room = Math.min(PAID_SLICE, left);
@@ -138,14 +139,29 @@ export function engineRoomVia(engine: EngineName, brandId: string, now = Date.no
     return { room: 0, waiting: `${label}: ${free}${hasPaid ? " and today's paid limit are" : " is"} used; continues tomorrow` };
   };
   const resting = browserCoolingDown(engine, now);
-  if (route && (engine === "google_ai_mode" || settings.mode === "byok" || keysFirst || resting)) return keyRoom();
+  if (route && (engine === "google_ai_mode" || settings.mode === "byok" || resting)) return keyRoom();
   if (resting && browserOnly) return { room: 0, waiting: `${label} rests after a block until ${resting.until.slice(11, 16)} UTC` };
   const signedIn = engine === "chatgpt" ? chatGptSignedInUsable(now) : isProfileConnected(engine);
   const day = budgetExhausted(engine, signedIn, now);
+  if (keysFirst && route) {
+    // As in the audit itself: once the keys are spent, the free browser carries on while it has room
+    const viaKeys = keyRoom();
+    if (viaKeys.room > 0 || day?.window === "day") return viaKeys;
+  }
   if (day?.window === "day") return route ? keyRoom() : { room: 0, waiting: `${label} reached its safe daily limit; continues tomorrow` };
   // The hourly cap is handled inside the audit (it waits); what is left of the day decides the slice
   const left = budgetLeftToday(engine, signedIn, now);
   return { room: Number.isFinite(left) ? left : PAID_SLICE, waiting: null, from: Number.isFinite(left) ? "budget" : "unlimited" };
+}
+
+/** Questions left in 24 hours for an engine that only has its free browser; null when keys can answer it or there is no cap. */
+export function browserOnlyLeft(engine: EngineName, now = Date.now()): { left: number; perDay: number } | null {
+  const settings = getSettings<{ mode?: string; browserOnly?: string[] }>("engine_settings", {});
+  const noKeys = settings.mode === "stealth" || (settings.mode !== "byok" && settings.browserOnly?.includes(engine)) || !apiRouteFor(engine, getSettings<ApiKeys>("byok_api_keys", {}));
+  if (!noKeys || engine === "google_ai_mode") return null;
+  const signedIn = engine === "chatgpt" ? chatGptSignedInUsable(now) : isProfileConnected(engine);
+  const { perDay } = enginePolicy(engine, signedIn);
+  return Number.isFinite(perDay) ? { left: budgetLeftToday(engine, signedIn, now), perDay } : null;
 }
 
 /** Turns the autopilot on or off; its status says so at once (the next step follows within minutes). */

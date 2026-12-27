@@ -48,9 +48,11 @@ export interface LatestAudit {
   failed: number;
   issues: Issue[];
   outcome: AuditOutcome;
+  /** Answers other audits captured in the 24 hours before this one ended up empty-handed. */
+  recentAnswers: number;
 }
 
-function parse(json: string | null): Array<{ engine: string; kind: string; promptId?: string | null }> {
+function parse(json: string | null): Array<{ engine: string; kind: string; promptId?: string | null; message?: string }> {
   try {
     const v = JSON.parse(json || "[]");
     return Array.isArray(v) ? v : [];
@@ -59,11 +61,11 @@ function parse(json: string | null): Array<{ engine: string; kind: string; promp
   }
 }
 
-function group(errors: Array<{ engine: string; kind: string }>): Issue[] {
+function group(errors: Array<{ engine: string; kind: string; message?: string }>): Issue[] {
   const m = new Map<string, Issue>();
   for (const e of errors) {
     const key = `${e.engine}:${e.kind}`;
-    const cur = m.get(key) || { engine: e.engine, kind: e.kind, count: 0 };
+    const cur = m.get(key) || { engine: e.engine, kind: e.kind, count: 0, detail: e.message };
     cur.count++;
     m.set(key, cur);
   }
@@ -98,7 +100,9 @@ export function getLatestAudit(brandId: string | undefined, context: "engines-pa
   const issues = group(errors);
   const failed = errors.filter((e) => !isRealOutcome(e.kind)).length;
   const outcomes = errors.filter((e) => isRealOutcome(e.kind)).length;
-  return { id: b.id, at: b.created_at, captured: captured + outcomes, failed, issues, outcome: auditOutcome(captured + outcomes, failed, issues, context) };
+  const since = new Date(Date.parse(b.created_at) - 24 * 3_600_000).toISOString();
+  const recentAnswers = (getRawDb().prepare("SELECT COUNT(*) AS n FROM prompt_runs WHERE brand_id = ? AND created_at >= ? AND batch_id IS NOT ?").get(brandId, since, b.id) as { n: number }).n;
+  return { id: b.id, recentAnswers, at: b.created_at, captured: captured + outcomes, failed, issues, outcome: auditOutcome(captured + outcomes, failed, issues, context) };
 }
 
 export function getEngineViews(brandId: string | undefined, context: "engines-page" | "elsewhere" = "elsewhere"): EngineView[] {
@@ -112,11 +116,13 @@ export function getEngineViews(brandId: string | undefined, context: "engines-pa
     let kinds: Record<string, number> = {};
     let captured = 0;
     let lastRunAt: string | null = null;
+    let details: Record<string, string | undefined> = {};
     for (const b of batches) {
       const mine = parse(b.errors_json).filter((e) => e.engine === h.engine);
       const n = runs(b.id).get(h.engine) || 0;
       if (n + mine.length === 0) continue;
       kinds = mine.reduce<Record<string, number>>((acc, e) => ((acc[e.kind] = (acc[e.kind] || 0) + 1), acc), {});
+      details = Object.fromEntries([...mine].reverse().map((e) => [e.kind, e.message]));
       captured = n + (kinds.no_ai_overview || 0);
       lastRunAt = b.created_at;
       break;
@@ -137,7 +143,7 @@ export function getEngineViews(brandId: string | undefined, context: "engines-pa
     let reason: string | null = null;
     let fix: ReasonCopy | null = null;
     if (state !== "working" && topKind) {
-      fix = reasonCopy(topKind, [h.engine], context);
+      fix = reasonCopy(topKind, [h.engine], context, details[topKind]);
       const verb = waitingOnly ? "held back" : "failed";
       reason =
         captured === 0

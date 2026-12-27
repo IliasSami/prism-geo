@@ -12,7 +12,7 @@ const BLOCK_REMEDIES: Record<string, string> = {
   perplexity:
     "Perplexity limits logged-out visitors. Connect your free Perplexity account (Engines → Connect, and sign in fully), or add a Perplexity API key or the DataForSEO data provider.",
   chatgpt: "Connect your ChatGPT account (Engines → Connect), or add an OpenAI API key or the DataForSEO data provider, and keep the daily schedule small.",
-  gemini: "Connect your Google account, or add a free Gemini API key from Google AI Studio (it also returns sources and searches) or the DataForSEO data provider.",
+  gemini: "Connect your Google account, or add a Gemini API key with billing (free keys have no web search) or the DataForSEO data provider.",
   copilot: "Copilot needs a signed-in Microsoft account: Engines → Connect, and sign in.",
 };
 

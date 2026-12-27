@@ -4,6 +4,17 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 
 ## Unreleased
 
+## 1.0.0-beta.9 (2026-12-27)
+
+### Fixed
+- **Questions held back although the free browser had room.** When the key allowances ran out while several questions were running side by side, only the first was handed to the free browser and the rest were dropped. All of them now go to the browser.
+- **Follow-up audits that could not answer anything.** Free Gemini keys were counted as 50 available answers, but Google gives them no quota for answers with web search on current models. A refused key is now remembered and not planned with until it has answered again.
+- **Follow-ups ask only the day's missing questions.** Each one used to ask a whole new set, which used up the free budget the next day's audit needed and pushed it to paid answers.
+- **Provider errors no longer lose a question.** When DataForSEO fails on a question twice, the free browser asks it, or a follow-up does later that day.
+- An engine that only has its free browser is asked as many questions as its limits allow, instead of listing the rest as held back every day.
+- **The message says what was used up**, with the numbers, instead of listing every possible cause (among them an empty DataForSEO balance that was not empty). It no longer covers every page on a day that did bring answers.
+- Texts that recommended a free Gemini key now say it needs billing.
+
 ## 1.0.0-beta.8 (2026-12-25)
 
 ### Fixed
