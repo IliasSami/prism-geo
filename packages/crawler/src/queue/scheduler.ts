@@ -260,8 +260,8 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
             noteOpen(brandId, f.count + 1, { since: f.since, targets: f.targets });
           },
         });
-        // Engines left out this time stay on the list for the next one
-        scheduleFollowUp(brandId, batchId, f.count + 1, followEngines.filter((e) => !ready.includes(e)), { since: f.since, targets: f.targets });
+        // Engines left out this time, or with room for only some of their questions, stay on the list
+        scheduleFollowUp(brandId, batchId, f.count + 1, followEngines.filter((e) => (promptIdsByEngine[e]?.length ?? 0) < missed[e].length), { since: f.since, targets: f.targets });
       } catch (err) {
         if (err instanceof BatchRunningError) continue; // retried on the next check
         console.error("[Scheduler] Follow-up slice failed:", (err as Error).message);
