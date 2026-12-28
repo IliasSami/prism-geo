@@ -23,7 +23,10 @@ export default {
     let response;
     try {
       // The host and port of the VPC service decide where this goes; the URL only sets Host
-      response = await env.PRISMGEO.fetch(new Request(`http://localhost${url.pathname}${url.search}`, { method: request.method, headers, body: request.body, redirect: "manual", ...(request.body && { duplex: "half" }) }));
+      // PrismGEO on Cloudflare itself (deploy/cloudflare) is reached at its own address, which checks the sign-in too
+      const cloud = env.CLOUD_ADDRESS && ((request) => fetch(request));
+      const base = env.CLOUD_ADDRESS || "http://localhost";
+      response = await (cloud || ((request) => env.PRISMGEO.fetch(request)))(new Request(`${base}${url.pathname}${url.search}`, { method: request.method, headers, body: request.body, redirect: "manual", ...(request.body && { duplex: "half" }) }));
     } catch (err) {
       console.error(`PrismGEO did not answer: ${err?.message ?? err}`);
       return unreachable(request);

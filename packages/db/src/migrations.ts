@@ -1,3 +1,4 @@
+import { transaction } from "./transaction";
 import type { DatabaseSync } from "node:sqlite";
 import fs from "node:fs";
 import path from "node:path";
@@ -395,19 +396,15 @@ export function runMigrations(db: DatabaseSync, dbPath: string, migrations: Migr
   db.exec("PRAGMA foreign_keys = OFF");
   try {
     for (const m of pending) {
-      db.exec("BEGIN IMMEDIATE");
       try {
-        if (userVersion(db) >= m.version) {
-          db.exec("COMMIT");
-          continue;
-        }
-        m.up(db);
-        db.exec(`PRAGMA user_version = ${m.version}`);
-        db.exec("COMMIT");
-        result.applied.push(`v${m.version} ${m.name}`);
-        result.to = m.version;
+        transaction(db, () => {
+          if (userVersion(db) >= m.version) return;
+          m.up(db);
+          db.exec(`PRAGMA user_version = ${m.version}`);
+          result.applied.push(`v${m.version} ${m.name}`);
+          result.to = m.version;
+        });
       } catch (err) {
-        db.exec("ROLLBACK");
         throw new Error(`Database migration v${m.version} (${m.name}) failed and was rolled back: ${(err as Error).message}`);
       }
     }

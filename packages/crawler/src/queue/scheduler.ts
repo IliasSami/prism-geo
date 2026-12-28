@@ -1,3 +1,4 @@
+import { onRestart } from "../restart";
 import { ENGINE_IDS } from "@prismgeo/core";
 import { getActiveBrand, getRawDb, getSettings, setSettings } from "@prismgeo/db";
 import { runPendingCalibration } from "./calibrate";
@@ -174,6 +175,10 @@ export const scheduledSince = (since: string, followUps = true): string[] =>
   (getSettings<ScheduleState>(STATE_KEY, {}).batches ?? []).filter((b) => b.at >= since && (followUps || !b.followUp)).map((b) => b.id);
 
 let running = false;
+onRestart(() => {
+  running = false;
+  recoverInterruptedBatches();
+});
 
 /**
  * Runs today's slice for every brand if it is due, then any due follow-up slices for engines that
@@ -381,16 +386,19 @@ export function startScheduler(): void {
   if (g.__prismScheduler) return;
   // Batches left "running" by a previous process must not block audits or brand deletion
   recoverInterruptedBatches();
-  g.__prismScheduler = setInterval(() => {
-    runScheduledAuditsIfDue().catch((err) => console.error("[Scheduler]", err));
-    // A queued calibration of Google's location signal starts by itself once nothing blocks it
-    runPendingCalibration(getActiveBrand()?.id ?? null).catch((err) => console.error("[Calibration]", err));
-    // Autopilot: keeps covering unanswered questions by itself until every engine has answered them all
-    runAutopilot()
-      .catch((err) => console.error("[Autopilot]", err))
-      // Last, so audits the team asked for only use what the others leave
-      .then(() => runTeamQueue())
-      .catch((err) => console.error("[Team queue]", err));
-  }, 60_000);
+  const check = () =>
+    Promise.all([
+      runScheduledAuditsIfDue().catch((err) => console.error("[Scheduler]", err)),
+      // A queued calibration of Google's location signal starts by itself once nothing blocks it
+      runPendingCalibration(getActiveBrand()?.id ?? null).catch((err) => console.error("[Calibration]", err)),
+      // Autopilot: keeps covering unanswered questions by itself until every engine has answered them all
+      runAutopilot()
+        .catch((err) => console.error("[Autopilot]", err))
+        // Last, so audits the team asked for only use what the others leave
+        .then(() => runTeamQueue())
+        .catch((err) => console.error("[Team queue]", err)),
+    ]);
+  // On Cloudflare nothing runs between requests: its alarm makes the check (deploy/cloudflare)
+  g.__prismScheduler = g.__prismStorage ? check : setInterval(check, 60_000);
   console.log("[Scheduler] Rolling audit scheduler started");
 }

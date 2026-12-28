@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import crypto from "node:crypto";
 import { z } from "zod";
-import { getRawDb, getSettings, setActiveBrand } from "@prismgeo/db";
+import { getRawDb, getSettings, setActiveBrand, transaction } from "@prismgeo/db";
 import { IcpPromptSynthesizer } from "@prismgeo/core";
 import { jsonError, parseBody, route } from "../../_lib/http";
 import { setActiveBrandCookie } from "../../_lib/brand";
@@ -108,8 +108,7 @@ export const POST = route("setup/wizard", async (request: Request) => {
   const hasCategoryColumn = (sqlite.prepare("PRAGMA table_info(brands)").all() as Array<{ name: string }>).some((c) => c.name === "category");
   const notStored = brand.category && !hasCategoryColumn ? ["brand.category"] : [];
 
-  sqlite.exec("BEGIN IMMEDIATE");
-  try {
+  transaction(sqlite, () => {
     sqlite
       .prepare(
         `INSERT INTO brands (id, slug, name, domain, description, aliases_json, value_props_json, created_at, updated_at)
@@ -151,11 +150,7 @@ export const POST = route("setup/wizard", async (request: Request) => {
       save.run("crawler_settings", JSON.stringify({ ...getSettings<Record<string, unknown>>("crawler_settings", {}), sampleSize: crawler.sampleSize }), now);
     }
     if (currentActor()?.kind === "owner") setActiveBrand(brandId);
-    sqlite.exec("COMMIT");
-  } catch (err) {
-    sqlite.exec("ROLLBACK");
-    throw err;
-  }
+  });
 
   const response = NextResponse.json({
     success: true,

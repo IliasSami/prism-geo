@@ -1,7 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { DatabaseSync, type SQLInputValue } from "node:sqlite";
-import { getRawDb, getDbPath, getActiveBrand, getAllBrands, getSettings, loadReportInput, type BrandRecord, type ReportInputRows } from "@prismgeo/db";
+import { getRawDb, getDbPath, getActiveBrand, getAllBrands, getSettings, loadReportInput, type BrandRecord, type ReportInputRows, transaction } from "@prismgeo/db";
 import { buildVisibilityReport, ENGINE_IDS, normalizeCompetitorDomain, type Permission } from "@prismgeo/core";
 import crypto from "node:crypto";
 import pkg from "../package.json";
@@ -608,18 +608,17 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
       const insert = sqlite.prepare("INSERT INTO prompts (id, brand_id, query_text, intent_type, persona_dimension, active) VALUES (?, ?, ?, ?, ?, 1)");
       const added: string[] = [];
       // One write transaction: the duplicate check and the inserts see the same prompts
-      sqlite.exec("BEGIN IMMEDIATE");
       try {
-        const existing = new Set(all("SELECT query_text FROM prompts WHERE brand_id = ?", brand.id).map((r) => key(String(r.query_text))));
-        for (const text of prompts) {
-          if (existing.has(key(text))) continue;
-          insert.run(`prm-${crypto.randomBytes(6).toString("hex")}`, brand.id, text, intent, persona);
-          existing.add(key(text));
-          added.push(text);
-        }
-        sqlite.exec("COMMIT");
+        transaction(sqlite, () => {
+          const existing = new Set(all("SELECT query_text FROM prompts WHERE brand_id = ?", brand.id).map((r) => key(String(r.query_text))));
+          for (const text of prompts) {
+            if (existing.has(key(text))) continue;
+            insert.run(`prm-${crypto.randomBytes(6).toString("hex")}`, brand.id, text, intent, persona);
+            existing.add(key(text));
+            added.push(text);
+          }
+        });
       } catch (err) {
-        sqlite.exec("ROLLBACK");
         return fail(`No prompts were added: ${(err as Error).message}`);
       }
       return json({ added: added.length, skippedDuplicates: prompts.length - added.length, prompts: added });

@@ -1,5 +1,5 @@
 import crypto from "node:crypto";
-import { getRawDb, type BrandRecord } from "@prismgeo/db";
+import { getRawDb, type BrandRecord, transaction } from "@prismgeo/db";
 import { dedupePrompts, type PromptInput } from "./validate";
 
 /** Adding tracked questions and competitors: used by their own pages and when a suggestion is approved. */
@@ -11,14 +11,9 @@ export function addPrompts(brand: BrandRecord, prompts: PromptInput[], intent?: 
   const sqlite = getRawDb();
   const { unique, duplicates } = dedupePrompts(prompts, trackedQuestions(brand.id));
   const insert = sqlite.prepare("INSERT INTO prompts (id, brand_id, query_text, intent_type, persona_dimension, active) VALUES (?, ?, ?, ?, ?, 1)");
-  sqlite.exec("BEGIN IMMEDIATE");
-  try {
+  transaction(sqlite, () => {
     for (const p of unique) insert.run(`prm-${crypto.randomBytes(6).toString("hex")}`, brand.id, p.queryText, p.intentType ?? intent ?? "category", p.personaDimension ?? persona ?? "buyer");
-    sqlite.exec("COMMIT");
-  } catch (err) {
-    sqlite.exec("ROLLBACK");
-    throw err;
-  }
+  });
   return { added: unique.length, duplicates };
 }
 

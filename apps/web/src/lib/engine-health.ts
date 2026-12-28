@@ -1,6 +1,6 @@
 import { ENGINE_IDS } from "@prismgeo/core";
 import { getRawDb, getSettings } from "@prismgeo/db";
-import { isProfileConnected, apiKeyFor, apiRouteOrder, engineRemedy, browserCoolingDown, type ApiKeys } from "@prismgeo/crawler";
+import { engineSettingsHere, isProfileConnected, apiKeyFor, apiRouteOrder, engineRemedy, browserCoolingDown, type ApiKeys } from "@prismgeo/crawler";
 
 export const ALL_ENGINES = ENGINE_IDS;
 export type EngineId = (typeof ALL_ENGINES)[number];
@@ -61,7 +61,7 @@ const NOT_ENGINE_FAILURES = new Set([...NOT_FAILURES, ...LOCAL_FAILURES]);
  */
 export function getEngineHealth(brandId: string | undefined): EngineHealth[] {
   const sqlite = getRawDb();
-  const settings = getSettings<Record<string, unknown>>("engine_settings", {});
+  const settings = engineSettingsHere<Record<string, unknown>>();
   const mode = settings.mode === "stealth" ? "stealth" : settings.mode === "byok" ? "byok" : "hybrid";
   const keys = getSettings<ApiKeys>("byok_api_keys", {});
   const batches = brandId

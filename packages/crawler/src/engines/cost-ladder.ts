@@ -1,3 +1,4 @@
+import { onRestart } from "../restart";
 import { getRawDb, getSettings, setSettings } from "@prismgeo/db";
 import { ApiBudgetError } from "./serpapi-quota";
 
@@ -108,6 +109,7 @@ export function clearPaidRouteEmpty(kind: RouteKind, id?: string): void {
 
 /** Calls admitted today but not yet stored as answers, so parallel workers cannot overspend. */
 let inFlight = { day: "", usd: 0 };
+onRestart(() => (inFlight = { day: "", usd: 0 }));
 const utcDay = (now: Date) => now.toISOString().slice(0, 10);
 
 /** USD spent on paid answers today (UTC), from the stored answers' recorded or estimated cost. */

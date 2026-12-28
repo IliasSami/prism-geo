@@ -4,6 +4,10 @@ node_modules/
 
 # Build output
 .next/
+.open-next/
+.wrangler/
+wrangler.private.jsonc
+.dev.vars
 out/
 dist/
 *.tsbuildinfo

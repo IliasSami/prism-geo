@@ -1,15 +1,19 @@
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
+const root = path.join(path.dirname(fileURLToPath(import.meta.url)), "../..");
+/** Built for deploy/cloudflare, where the app runs in a Durable Object instead of on a computer. */
+const cloudflare = process.env.PRISMGEO_TARGET === "cloudflare";
+
 /** @type {import('next').NextConfig} */
 const nextConfig = {
   // Code style is checked by `pnpm lint` (and CI); repeating it in every build only prints warnings
   // that read like failures to someone installing PrismGEO
   eslint: { ignoreDuringBuilds: true },
   // The monorepo root, so file tracing does not guess from lockfiles found further up
-  outputFileTracingRoot: path.join(path.dirname(fileURLToPath(import.meta.url)), "../.."),
+  outputFileTracingRoot: root,
   // Playwright is loaded from node_modules at runtime, never bundled
-  serverExternalPackages: ["playwright", "playwright-core"],
+  serverExternalPackages: cloudflare ? [] : ["playwright", "playwright-core"],
   // The app ships no optimized images; turning the optimizer off removes the /_next/image attack surface
   images: { unoptimized: true },
   poweredByHeader: false,
@@ -39,8 +43,15 @@ const nextConfig = {
   },
   transpilePackages: ["@prismgeo/db", "@prismgeo/core", "@prismgeo/crawler", "@prismgeo/mcp"],
   // Still needed: serverExternalPackages does not cover imports from the transpiled workspace packages
-  webpack: (config, { isServer }) => {
-    if (isServer) config.externals = [...(config.externals || []), "playwright", "playwright-core"];
+  webpack: (config, { isServer, webpack }) => {
+    if (isServer && cloudflare) {
+      // Bundle a stand-in instead of the browser package. Next.js would otherwise leave it external
+      // (node:sqlite and node:child_process get theirs in deploy/cloudflare/wrangler.jsonc)
+      const browser = /^playwright(-core)?$/;
+      const externals = [config.externals].flat().filter(Boolean);
+      config.externals = externals.map((e) => (typeof e === "function" ? async (ctx) => (browser.test(ctx.request ?? "") ? undefined : e(ctx)) : e));
+      config.plugins.push(new webpack.NormalModuleReplacementPlugin(browser, path.join(root, "deploy/cloudflare/stubs/playwright.ts")));
+    } else if (isServer) config.externals = [...(config.externals || []), "playwright", "playwright-core"];
     return config;
   },
 };

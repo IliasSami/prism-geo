@@ -49,7 +49,14 @@ const DEFAULTS = {
   allowedPorts: [80, 443],
 };
 
-const defaultResolve = (host: string) => dnsLookup(host, { all: true, verbatim: true });
+/**
+ * On Cloudflare (deploy/cloudflare) there is no local network to protect, and its fetch only reaches
+ * public addresses (global_fetch_strictly_public). Schemes, ports and literal addresses are still checked.
+ */
+const onCloudflare = () => "__prismStorage" in globalThis;
+const PUBLIC_NETWORK: LookupAddress[] = [{ address: "1.1.1.1", family: 4 }];
+
+const defaultResolve = (host: string) => (onCloudflare() ? Promise.resolve(PUBLIC_NETWORK) : dnsLookup(host, { all: true, verbatim: true }));
 
 /** Validates one URL and returns the addresses it may be fetched from. Throws BlockedUrlError. */
 export async function assertPublicUrl(raw: string | URL, options: SafeFetchOptions = {}): Promise<{ url: URL; addresses: LookupAddress[] }> {
@@ -81,6 +88,25 @@ export async function assertPublicUrl(raw: string | URL, options: SafeFetchOptio
   const bad = addresses.find((a) => blocked(a.address));
   if (bad) throw new BlockedUrlError(`Blocked private or internal address ${bad.address} for ${host}`);
   return { url, addresses };
+}
+
+/** requestOnce for Cloudflare, where connections are made with fetch. */
+async function fetchOnce(url: URL, options: SafeFetchOptions, signal: AbortSignal) {
+  const maxBytes = options.maxBytes ?? DEFAULTS.maxBytes;
+  const res = await fetch(url, { headers: options.headers, redirect: "manual", signal });
+  const headers = Object.fromEntries(res.headers) as http.IncomingHttpHeaders;
+  const chunks: Uint8Array[] = [];
+  let size = 0;
+  if (res.status >= 300 && res.status < 400) await res.body?.cancel();
+  else if (res.body) {
+    const reader = res.body.getReader();
+    for (let part = await reader.read(); !part.done && size < maxBytes; part = await reader.read()) {
+      chunks.push(part.value.subarray(0, maxBytes - size));
+      size += part.value.length;
+    }
+    if (size >= maxBytes) await reader.cancel();
+  }
+  return { status: res.status, headers, body: Buffer.concat(chunks), truncated: size >= maxBytes };
 }
 
 function requestOnce(url: URL, addresses: LookupAddress[], options: SafeFetchOptions, signal: AbortSignal) {
@@ -149,7 +175,7 @@ export async function fetchPublicPage(rawUrl: string, options: SafeFetchOptions 
     let current = rawUrl;
     for (let hop = 0; ; hop++) {
       const { url, addresses } = await assertPublicUrl(current, options);
-      const res = await requestOnce(url, addresses, options, controller.signal);
+      const res = await (onCloudflare() ? fetchOnce(url, options, controller.signal) : requestOnce(url, addresses, options, controller.signal));
       if (res.status >= 300 && res.status < 400 && res.headers.location) {
         if (hop >= (options.maxRedirects ?? DEFAULTS.maxRedirects)) throw new Error(`Too many redirects (> ${options.maxRedirects ?? DEFAULTS.maxRedirects})`);
         current = new URL(String(res.headers.location), url).toString();

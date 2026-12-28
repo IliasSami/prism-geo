@@ -1,3 +1,4 @@
+import { onRestart } from "../restart";
 import { getRawDb, getSettings, nowIso, rowToBrand, setSettings } from "@prismgeo/db";
 import { detectMentions, hostKey, languageFor, seededShuffle } from "@prismgeo/core";
 import { GoogleAioCrawler, NoAiOverviewError } from "../engines/google-aio";
@@ -98,6 +99,7 @@ export function summarizeCalibration(questions: CalibrationQuestion[]): Pick<Cal
 
 /** Whether this process is calibrating; on globalThis so dev hot-reloads see the same flag. */
 const calibration: { running: boolean } = ((globalThis as typeof globalThis & { __prismCalibration?: { running: boolean } }).__prismCalibration ??= { running: false });
+onRestart(() => (calibration.running = false));
 
 export function getCalibration(): CalibrationResult | null {
   const c = getSettings<CalibrationResult | Record<string, never>>(KEY, {});

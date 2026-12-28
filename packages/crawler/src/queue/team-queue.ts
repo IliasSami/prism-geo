@@ -1,3 +1,5 @@
+import { onRestart } from "../restart";
+import { engineSettingsHere } from "../engines/engine-settings";
 import { ENGINES, ENGINE_IDS } from "@prismgeo/core";
 import { getRawDb, getRequest, getSettings, listRequests, moveRequest, type AuditPayload, type TeamRequest } from "@prismgeo/db";
 import { autopilotBusy, engineRoomVia } from "./autopilot";
@@ -86,7 +88,7 @@ export function spareRoom(engine: EngineName, brandId: string, now = Date.now())
     // Allowances of keys start again at midnight UTC and are shared by all engines that use one:
     // until the daily audit has run in this UTC day its whole need stays, then only its follow-ups'
     const keys = getSettings<ApiKeys>("byok_api_keys", {});
-    const settings = getSettings<Record<string, unknown>>("engine_settings", {});
+    const settings = engineSettingsHere<Record<string, unknown>>();
     const browserOnly = Array.isArray(settings.browserOnly) ? settings.browserOnly : [];
     const ran = scheduledSince(`${new Date(now).toISOString().slice(0, 10)}T00:00:00.000Z`, false).length > 0;
     keep = need * ENGINE_IDS.filter((e) => settings[e] !== false && !browserOnly.includes(e) && apiRouteFor(e, keys) && (!ran || followUps.includes(e))).length;
@@ -97,7 +99,7 @@ export function spareRoom(engine: EngineName, brandId: string, now = Date.now())
 
 /** The questions of `plan` that can be asked now, or why none can. */
 function slice(r: TeamRequest<AuditPayload>, plan: Plan, now: number): { now: Plan; waiting: string[] } {
-  const settings = getSettings<Record<string, unknown>>("engine_settings", {});
+  const settings = engineSettingsHere<Record<string, unknown>>();
   const out: Plan = {};
   const waiting: string[] = [];
   for (const engine of ENGINE_IDS) {
@@ -142,6 +144,7 @@ function settle(r: TeamRequest<AuditPayload>, asked: Plan, batchId: string, now:
 
 /** The audit this process is running for the team, if any. */
 let current: { requestId: string; batchId: string | null; yielded: boolean } | null = null;
+onRestart(() => (current = null));
 export const teamAuditActive = (): boolean => current !== null;
 
 /** Asks the team's audit to make way for the daily one; it goes on afterwards. False when none runs. */

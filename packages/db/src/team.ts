@@ -3,6 +3,7 @@ import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
 import { ensurePrivateDir, getDbPath, nowIso, restrictFile } from "./client";
+import { transaction } from "./transaction";
 
 /**
  * People and their activity, in team.db next to the main database. A separate file on purpose:
@@ -62,8 +63,7 @@ export function openTeamDatabase(file: string): DatabaseSync {
     throw new Error(`team.db was written by a newer PrismGEO (schema v${found}; this build knows v${TEAM_SCHEMA_VERSION}). Upgrade PrismGEO before opening it.`);
   }
   if (version() < TEAM_SCHEMA_VERSION) {
-    db.exec("BEGIN IMMEDIATE");
-    try {
+    transaction(db, () => {
       // IF NOT EXISTS: two processes may create the file at the same moment
       db.exec(`
         CREATE TABLE IF NOT EXISTS members (
@@ -145,11 +145,7 @@ export function openTeamDatabase(file: string): DatabaseSync {
         );
         PRAGMA user_version = ${TEAM_SCHEMA_VERSION};
       `);
-      db.exec("COMMIT");
-    } catch (err) {
-      db.exec("ROLLBACK");
-      throw err;
-    }
+    });
   }
   for (const f of [file, `${file}-wal`, `${file}-shm`]) restrictFile(f);
   return db;

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import { getSettings, getRawDb, getDbPath } from "@prismgeo/db";
+import { getSettings, getRawDb, getDbPath, transaction } from "@prismgeo/db";
 import { jsonError, parseBody, route } from "../_lib/http";
 import { MASK, maskKeyList, maskProxyUrl, resolveKeyList, splitKeys, unmaskProxyUrl } from "../_lib/secrets";
 import {
@@ -184,13 +184,8 @@ export const POST = route("settings POST", async (request: Request) => {
   const sqlite = getRawDb();
   const save = sqlite.prepare("INSERT OR REPLACE INTO system_settings (key, value_json, updated_at) VALUES (?, ?, ?)");
   const now = new Date().toISOString();
-  sqlite.exec("BEGIN IMMEDIATE");
-  try {
+  transaction(sqlite, () => {
     for (const [key, value] of writes) save.run(key, JSON.stringify(value), now);
-    sqlite.exec("COMMIT");
-  } catch (err) {
-    sqlite.exec("ROLLBACK");
-    throw err;
-  }
+  });
   return NextResponse.json({ success: true, message: "Settings saved" });
 });
