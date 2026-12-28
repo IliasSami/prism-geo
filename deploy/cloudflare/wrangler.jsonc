@@ -1,0 +1,26 @@
+{
+  "$schema": "https://unpkg.com/wrangler/config-schema.json",
+  "name": "prismgeo",
+  "main": "src/index.js",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "preview_urls": false,
+  "observability": { "enabled": true },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "containers": [
+    { "class_name": "PrismGeo", "scheduling_policy": "durable_object", "images": { "app": { "dockerfile": "./Dockerfile", "build_context": "../.." } } }
+  ],
+  "durable_objects": { "bindings": [{ "name": "HUB", "class_name": "PrismGeo" }] },
+  "exports": { "PrismGeo": { "type": "durable-object", "storage": "sqlite" } },
+  // Set these as secrets (see README): R2_ACCESS_KEY_ID, R2_SECRET_ACCESS_KEY, optional ALERT_WEBHOOK
+  "vars": {
+    "TEAM_HOST": "prismgeo.<your-subdomain>.workers.dev",
+    "ACCESS_TEAM_DOMAIN": "<team>.cloudflareaccess.com",
+    "ACCESS_AUD": "<audience tag>",
+    "TEAM_DOMAINS": "example.com",
+    "ADMIN_EMAILS": "admin@example.com",
+    "TZ_NAME": "UTC",
+    "REPLICA_BUCKET": "prismgeo-data",
+    "REPLICA_ENDPOINT": "https://<account-id>.r2.cloudflarestorage.com"
+  }
+}

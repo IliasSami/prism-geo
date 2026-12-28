@@ -13,6 +13,34 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  cloudflare-image:
+    name: Cloudflare image
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - run: docker build -f deploy/cloudflare/Dockerfile -t prismgeo-cf .
+      - name: Never starts without its data
+        run: |
+          if docker run --rm -e REPLICA_BUCKET=b -e REPLICA_ENDPOINT=http://127.0.0.1:9 -e LITESTREAM_ACCESS_KEY_ID=x -e LITESTREAM_SECRET_ACCESS_KEY=x prismgeo-cf; then echo "started without data"; exit 1; fi
+      - name: Restores its data, starts and stops
+        run: |
+          docker network create t
+          docker run -d --name s3 --network t --tmpfs /data:mode=1777 versity/versitygw:latest --access testtest --secret testtest1 --region auto --port :9000 posix /data
+          sleep 2; docker exec s3 mkdir -p /data/b
+          run() { docker run -d --name app --network t --memory 1g --cpus 0.25 -p 3333:3333 -e REPLICA_BUCKET=b -e REPLICA_ENDPOINT=http://s3:9000 -e LITESTREAM_ACCESS_KEY_ID=testtest -e LITESTREAM_SECRET_ACCESS_KEY=testtest1 "$@" prismgeo-cf; }
+          up() { for i in $(seq 90); do curl -fsS http://127.0.0.1:3333/api/health && return; sleep 1; done; docker logs app; return 1; }
+          sql() { docker exec app node -e "const{DatabaseSync:D}=require('node:sqlite');console.log(JSON.stringify(new D('/app/data/prismgeo.db').prepare(process.argv[1]).all()))" "$1"; }
+          run -e PRISMGEO_NEW_WORKSPACE=1; up
+          # The team database is created on first use; make sure both exist before the restart
+          docker exec app test -s /app/data/team.db || docker exec app node -e "new (require('node:sqlite').DatabaseSync)('/app/data/team.db').exec('CREATE TABLE IF NOT EXISTS ci(x)')"
+          sql "insert into system_settings(key,value_json) values('ci','1') returning key"
+          sleep 15; docker kill -s KILL app; docker rm app
+          run; up; sql "select key from system_settings where key='ci'" | grep -q '"ci"'
+          docker stop -t 20 app
+
   build:
     name: Node ${{ matrix.node }}
     runs-on: ubuntu-latest

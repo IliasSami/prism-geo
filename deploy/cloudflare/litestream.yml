@@ -1,0 +1,10 @@
+# Both databases are copied to the bucket within seconds of a change. Any moment of the last 30 days
+# can be restored (litestream restore -timestamp …).
+snapshot:
+  interval: 24h
+  retention: 720h
+dbs:
+  - path: /app/data/prismgeo.db
+    replica: { type: s3, bucket: "${REPLICA_BUCKET}", path: prismgeo, endpoint: "${REPLICA_ENDPOINT}", region: auto, force-path-style: true, sync-interval: 5s }
+  - path: /app/data/team.db
+    replica: { type: s3, bucket: "${REPLICA_BUCKET}", path: team, endpoint: "${REPLICA_ENDPOINT}", region: auto, force-path-style: true, sync-interval: 5s }

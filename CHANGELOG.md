@@ -4,6 +4,9 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 
 ## Unreleased
 
+### Added
+- **PrismGEO without a computer of your own** (`deploy/cloudflare`): one container on Cloudflare with the login in front, both databases copied to R2 within seconds and restored at every start, and a check every minute that replaces a container that stopped answering. Engines are asked through keys and data providers only.
+
 ## 1.0.0-beta.10 (2026-12-28)
 
 ### Added
