@@ -1,13 +1,19 @@
 import Link from "next/link";
 import type { ReactNode } from "react";
 import { ArrowRight, AlertTriangle, BarChart3 } from "lucide-react";
-import { Card, EmptyState, LinkButton, Meter, Notice, buttonClass, cn, engineLabel, formatWhen } from "@/components/ui";
+import { Card, EmptyState, LinkButton, Meter, Notice, buttonClass, cn, engineLabel, formatWhen, plural } from "@/components/ui";
 import { RunAuditButton } from "@/components/CrawlModal";
 import { Can } from "@/components/team/Access";
 import type { Rate } from "@/lib/report";
 import type { EngineView, LatestAudit } from "./engine-state";
 
-/** "7% · 17 of 238" with the 95% range underneath. */
+/**
+ * What a percentage is an average of. It is the mean of each question's own share, so it is never
+ * shown next to raw answer counts as if one were divided by the other.
+ */
+export const rateBasis = (r: Rate) => (r.questions ? `Average over ${plural(r.questions, "question")}` : `From ${plural(r.n, "answer")}`);
+
+/** The rate with its 95% range; the answers behind it underneath. */
 export function RateText({ r, empty = "–" }: { r: Rate; empty?: string }) {
   if (r.n === 0) return <span className="text-zinc-500">{empty}</span>;
   return (
@@ -15,10 +21,10 @@ export function RateText({ r, empty = "–" }: { r: Rate; empty?: string }) {
       <span className="font-semibold text-zinc-900">{r.pct}%</span>
       <span className="whitespace-nowrap text-sm text-zinc-500">
         {" "}
-        · {r.hits} of {r.n}
+        · likely {r.low}–{r.high}%
       </span>
       <div className="whitespace-nowrap text-xs text-zinc-500">
-        likely {r.low}–{r.high}%
+        {r.hits} of {plural(r.n, "answer")}
       </div>
     </div>
   );

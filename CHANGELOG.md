@@ -4,6 +4,17 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 
 ## Unreleased
 
+## 1.0.0-beta.10 (2026-12-28)
+
+### Added
+- **`pnpm health`** checks that PrismGEO does its daily work: the server answers, the daily audit ran, every engine answered within 48 hours, no human check or sign-in waits, no key is refused, the DataForSEO balance is not used up and, with `--backups=<folder>`, the backups are recent. It asks no engine and uses no AI model. With `--notify` it reports only problems, on the desktop and to a chat webhook (`PRISMGEO_ALERT_WEBHOOK`).
+
+### Fixed
+- **An interrupted daily audit carries on.** When the computer restarted or its user was logged out during the daily audit, the rest of that day's questions were dropped. The next start on the same day now asks the questions still open, and only those. An audit that fails after it started is followed up the same way, two hours later. Both count towards the day's four follow-ups.
+- **Percentages are no longer shown next to counts that do not divide to them.** A rate is the average of each question's own share, but it was followed by "377 of 3,044". Overview and Today now say how many questions the average covers, Competitors shows the answer counts on their own line. The numbers themselves are unchanged.
+- **The Engines page names the routes an audit really uses**: no key for an engine set to its browser only, keys first where that is chosen, every key route in its order, and no route whose key is refused.
+- SECURITY.md, `.env.example` and the README describe the team login, the current default OpenAI model and how tailored answers are treated.
+
 ## 1.0.0-beta.9 (2026-12-27)
 
 ### Fixed

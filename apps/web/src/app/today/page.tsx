@@ -11,6 +11,7 @@ import { requirePage } from "@/lib/team/page";
 import { requestView } from "@/lib/team/request-view";
 import { auditState, commentsFor, decisionsFor, hereNow, spending, tasksFor, trackingChanges } from "@/lib/team/today";
 import { buildReport } from "@/lib/report";
+import { rateBasis } from "@/components/insights/parts";
 import { Badge, Card, CardHeader, PageHeader, Stat, engineLabel, plural } from "@/components/ui";
 import { SetupSteps } from "@/components/guide/SetupSteps";
 import { Welcome } from "@/components/guide/Welcome";
@@ -60,8 +61,8 @@ export default async function TodayPage() {
       if (!you || !report.allAnswers) return null;
       return (
         <div className="grid gap-3 sm:grid-cols-3">
-          <Stat label="Named in answers" tone="accent" href="/" value={you.mentioned.n ? `${you.mentioned.pct}%` : "–"} hint={you.mentioned.n ? `${you.mentioned.hits} of ${you.mentioned.n} · likely ${you.mentioned.low}–${you.mentioned.high}%` : "No unbranded answers yet"} />
-          <Stat label="Your site cited" href="/citations" value={you.cited.n ? `${you.cited.pct}%` : "–"} hint={you.cited.n ? `${you.cited.hits} of ${you.cited.n} answers that show sources` : "No answers with sources yet"} />
+          <Stat label="Named in answers" tone="accent" href="/" value={you.mentioned.n ? `${you.mentioned.pct}%` : "–"} hint={you.mentioned.n ? `${rateBasis(you.mentioned)} · likely ${you.mentioned.low}–${you.mentioned.high}%` : "No unbranded answers yet"} />
+          <Stat label="Your site cited" href="/citations" value={you.cited.n ? `${you.cited.pct}%` : "–"} hint={you.cited.n ? `${rateBasis(you.cited)} whose answers show sources` : "No answers with sources yet"} />
           <Stat label="Top rival" href="/visibility" value={rival?.name ?? "None yet"} valueClassName="text-xl leading-9" hint={rival ? `Named in ${rival.mentioned.pct}%` : "No tracked competitor named"} />
         </div>
       );

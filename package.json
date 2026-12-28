@@ -1,6 +1,6 @@
 {
   "name": "prism-geo-monorepo",
-  "version": "1.0.0-beta.9",
+  "version": "1.0.0-beta.10",
   "private": true,
   "description": "PrismGEO: track how AI assistants name your brand (self-hosted, open source)",
   "scripts": {
@@ -12,6 +12,7 @@
     "service:status": "node scripts/service.mjs status",
     "build": "pnpm --filter @prismgeo/web build",
     "crawl": "node --disable-warning=ExperimentalWarning --import tsx packages/crawler/src/cli.ts",
+    "health": "node --disable-warning=ExperimentalWarning --env-file-if-exists=.env --import tsx packages/crawler/src/health-cli.ts",
     "mcp": "node --disable-warning=ExperimentalWarning --import tsx packages/mcp/src/stdio.ts",
     "browsers": "pnpm --filter @prismgeo/crawler exec playwright install chromium",
     "extension:zip": "mkdir -p dist && rm -f dist/prismgeo-capture.zip && cd apps/extension && zip -r -X ../../dist/prismgeo-capture.zip . -x '*.DS_Store' -x 'README.md'",

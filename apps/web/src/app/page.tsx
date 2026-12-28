@@ -8,7 +8,7 @@ import { buildReport, findOpportunities } from "@/lib/report";
 import { Badge, Card, CardHeader, EmptyState, EntityBadge, Notice, PageHeader, Stat, buttonClass, engineLabel, entityOf, formatWhen, meterScale, plural } from "@/components/ui";
 import { can } from "@/lib/team/actor";
 import { Can, CanLink } from "@/components/team/Access";
-import { EngineIssues, LastAuditFailed, RateMeter, ScaleNote } from "@/components/insights/parts";
+import { EngineIssues, LastAuditFailed, RateMeter, ScaleNote, rateBasis } from "@/components/insights/parts";
 import { SetupSteps } from "@/components/guide/SetupSteps";
 import { Welcome } from "@/components/guide/Welcome";
 import { getEngineViews, getLatestAudit } from "@/components/insights/engine-state";
@@ -137,13 +137,13 @@ export default async function OverviewPage() {
           value={you.mentioned.n ? `${you.mentioned.pct}%` : "–"}
           tone="accent"
           href="/visibility"
-          hint={you.mentioned.n ? `${you.mentioned.hits} of ${you.mentioned.n} · likely ${you.mentioned.low}–${you.mentioned.high}%` : "No unbranded answers yet"}
+          hint={you.mentioned.n ? `${rateBasis(you.mentioned)} · likely ${you.mentioned.low}–${you.mentioned.high}%` : "No unbranded answers yet"}
         />
         <Stat
           label="Your site cited"
           value={you.cited.n ? `${you.cited.pct}%` : "–"}
           href={can(actor, "view.insights") ? "/citations" : undefined}
-          hint={you.cited.n ? `${you.cited.hits} of ${you.cited.n} answers that show sources` : "No captured answers showed sources"}
+          hint={you.cited.n ? `${rateBasis(you.cited)} whose answers show sources` : "No captured answers showed sources"}
         />
         <Stat
           label="Questions you lead"
@@ -156,7 +156,7 @@ export default async function OverviewPage() {
           value={rival ? rival.name : "None yet"}
           valueClassName="text-xl leading-9"
           href="/visibility"
-          hint={rival ? `Named in ${rival.mentioned.pct}% (${rival.mentioned.hits} of ${rival.mentioned.n})` : "No tracked competitor named"}
+          hint={rival ? `Named in ${rival.mentioned.pct}% · likely ${rival.mentioned.low}–${rival.mentioned.high}%` : "No tracked competitor named"}
         />
       </div>
 
@@ -199,7 +199,7 @@ export default async function OverviewPage() {
               {report.branded.n > 0 && (
                 <>
                   {" "}
-                  Questions that name {brand.name} are counted separately: named in {report.branded.pct}% ({report.branded.hits} of {report.branded.n}).
+                  Questions that name {brand.name} are counted separately: named in {report.branded.pct}% on average.
                 </>
               )}
             </span>

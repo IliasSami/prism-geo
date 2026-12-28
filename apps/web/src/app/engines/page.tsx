@@ -88,6 +88,8 @@ export default async function EnginesPage() {
     // Switched off wins over every other state: it is the person's choice, not something to set up
     const status: { label: string; tone: Tone } = v.enabled ? { label: v.label, tone: v.tone } : { label: "Switched off", tone: "outline" };
     const keyName = KEY_NAME[id];
+    const account = activeAccountLabel(id);
+    const browserName = h.route === "signed_in" ? `signed-in session (${!account || account === "default" ? "main account" : account})` : "free browser (logged out)";
     const route =
       !v.enabled
         ? "Not asked in audits. Switch it on in Settings → Engines & access."
@@ -101,7 +103,9 @@ export default async function EnginesPage() {
           ? h.routeLabel || `${keyName}`
           : h.restingUntil
             ? `Browser resting after a block until ${new Date(h.restingUntil).toLocaleString("en-GB", { hour: "2-digit", minute: "2-digit", day: "numeric", month: "short" })}${h.apiFallback ? `; ${h.routeLabel || keyName} answers meanwhile` : ""}`
-            : `${h.route === "signed_in" ? `Signed-in session (${activeAccountLabel(id) === "default" ? "main account" : activeAccountLabel(id) ?? "main account"})` : "Free browser (logged out)"}${h.apiFallback ? `, ${h.routeLabel || keyName} if blocked` : ""}`;
+            : h.keysFirst
+              ? `${h.routeLabel || keyName}, then the ${browserName}`
+              : `${browserName[0].toUpperCase()}${browserName.slice(1)}${h.apiFallback ? `, then ${h.routeLabel || keyName}` : ""}`;
     const methods = Object.entries(
       er.reduce<Record<string, number>>((acc, r) => ((acc[r.capture_method] = (acc[r.capture_method] || 0) + 1), acc), {})
     ).map(([m, n]) => `${n} via ${METHOD_LABEL[m] || m}`);
