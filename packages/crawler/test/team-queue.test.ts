@@ -339,8 +339,19 @@ test("a follow-up starts no audit while the allowances are used, and asks only e
     await runScheduledAuditsIfDue(new Date(noon));
     assert.deepEqual(calls.map((c) => c.engines), [["chatgpt"]]);
     assert.deepEqual(JSON.parse(left()).followUps.b1.engines, ["perplexity"], "the one without room waits for the next follow-up");
+
+    // Room for some of its questions, all of them answered: the others are still asked later today
+    setSettings("browser_blocks", {});
+    const many = Array.from({ length: 40 }, (_, i) => `many${i}`);
+    for (const id of many) sqlite.prepare("INSERT INTO prompts (id, brand_id, query_text, intent_type, active) VALUES (?, 'b1', ?, 'category', 1)").run(id, id);
+    setSettings("schedule_state", { lastRunDate: "2026-11-02", followUps: { b1: { date: "2026-11-02", engines: ["perplexity"], next: new Date(noon - 1000).toISOString(), count: 0, since: "2026-11-02T09:00:00.000Z", targets: { perplexity: many } } } });
+    await runScheduledAuditsIfDue(new Date(noon));
+    const asked = calls.at(-1)!.promptIdsByEngine!.perplexity!.length;
+    assert.ok(asked > 0 && asked < many.length, `asked ${asked}`);
+    assert.deepEqual(JSON.parse(left()).followUps.b1?.engines, ["perplexity"], "an engine with room for only a part stays on the list");
   } finally {
     CrawlerOrchestrator.executeBatch = real;
+    sqlite.exec("DELETE FROM prompt_runs WHERE prompt_id LIKE 'many%'; DELETE FROM prompts WHERE id LIKE 'many%'");
     setSettings("byok_api_keys", {});
     setSettings("browser_blocks", {});
   }

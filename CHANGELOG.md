@@ -4,6 +4,9 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 
 ## Unreleased
 
+### Fixed
+- **An engine with room for only part of its questions is asked the rest later the same day.** When a follow-up had room for one question and got its answer, the engine's other questions of that day were dropped.
+
 ## 1.0.0-beta.10 (2026-12-28)
 
 ### Added
