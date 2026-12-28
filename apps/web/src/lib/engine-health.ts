@@ -1,6 +1,6 @@
 import { ENGINE_IDS } from "@prismgeo/core";
 import { getRawDb, getSettings } from "@prismgeo/db";
-import { isProfileConnected, apiKeyFor, apiRouteLabel, engineRemedy, browserCoolingDown, type ApiKeys } from "@prismgeo/crawler";
+import { isProfileConnected, apiKeyFor, apiRouteOrder, engineRemedy, browserCoolingDown, type ApiKeys } from "@prismgeo/crawler";
 
 export const ALL_ENGINES = ENGINE_IDS;
 export type EngineId = (typeof ALL_ENGINES)[number];
@@ -16,9 +16,11 @@ export interface EngineHealth {
   attempted: number;
   /** How the engine is reached on the next audit. */
   route: "browser" | "signed_in" | "api";
-  /** A saved API key answers when the browser is blocked (hybrid mode). */
+  /** Saved keys also answer this engine (hybrid mode, unless it is set to the browser only). */
   apiFallback: boolean;
-  /** Name of the paid route when one is saved ("DataForSEO", "OpenAI API", ...). */
+  /** The keys are asked before the browser (Settings → Engines & access). */
+  keysFirst: boolean;
+  /** The key routes in the order they are asked ("SerpApi, then DataForSEO"), or null. */
   routeLabel: string | null;
   remedy: string | null;
   lastRunAt: string | null;
@@ -79,7 +81,9 @@ export function getEngineHealth(brandId: string | undefined): EngineHealth[] {
 
   return ALL_ENGINES.map((engine) => {
     const enabled = settings[engine] !== false;
-    const hasKey = mode !== "stealth" && engine !== "copilot" && apiKeyFor(engine, keys) !== "";
+    // As in the audit itself (crawler-orchestrator.ts, apiAllowed): "browser only" keeps the keys out
+    const browserOnly = mode === "hybrid" && engine !== "google_ai_mode" && Array.isArray(settings.browserOnly) && settings.browserOnly.includes(engine);
+    const hasKey = mode !== "stealth" && !browserOnly && engine !== "copilot" && apiKeyFor(engine, keys) !== "";
     const signedIn = isProfileConnected(engine);
     const route: EngineHealth["route"] = mode === "byok" && hasKey ? "api" : signedIn ? "signed_in" : "browser";
 
@@ -125,6 +129,6 @@ export function getEngineHealth(brandId: string | undefined): EngineHealth[] {
           ? engineRemedy(engine, lastFailureKind)
           : null;
     const restingUntil = browserCoolingDown(engine)?.until ?? null;
-    return { engine, enabled, status, captured, attempted, route, apiFallback: mode === "hybrid" && hasKey, routeLabel: hasKey ? apiRouteLabel(engine, keys) : null, remedy, lastRunAt, lastFailureKind, restingUntil };
+    return { engine, enabled, status, captured, attempted, route, apiFallback: mode === "hybrid" && hasKey, keysFirst: mode === "hybrid" && hasKey && Array.isArray(settings.keysFirst) && settings.keysFirst.includes(engine), routeLabel: hasKey ? apiRouteOrder(engine, keys) : null, remedy, lastRunAt, lastFailureKind, restingUntil };
   });
 }

@@ -154,7 +154,7 @@ export default async function VisibilityPage({ searchParams }: { searchParams: P
     <div className="space-y-6">
       <PageHeader
         title="Competitors"
-        description={`Share of ${plural(answers, "unbranded answer")}${engine === "all" ? "" : ` from ${engineLabel(engine)}`} naming each company. Ranges are 95% likely intervals.`}
+        description={`Share of ${plural(answers, "unbranded answer")}${engine === "all" ? "" : ` from ${engineLabel(engine)}`} naming each company. Each percentage is the average of the questions' own shares, so it can differ from the answer counts under it. Ranges are 95% likely intervals.`}
         actions={
           <Can do="tracking.manage">
             <LinkButton href="/settings?tab=competitors" variant="secondary" size="sm">

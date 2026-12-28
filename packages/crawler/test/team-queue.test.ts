@@ -384,3 +384,68 @@ test("follow-ups ask only the day's questions still without a result; a browser-
     setSettings("schedule_state", {});
   }
 });
+
+test("a daily audit cut off by a restart carries on the same day with only its open questions", async () => {
+  const { CrawlerOrchestrator } = await import("../src/queue/crawler-orchestrator");
+  const real = CrawlerOrchestrator.executeBatch;
+  const state = () => JSON.parse((sqlite.prepare("SELECT value_json FROM system_settings WHERE key = 'schedule_state'").get() as { value_json: string }).value_json);
+  const start = Date.parse("2030-12-02T09:00:00.000Z");
+  const at = (minutes: number) => new Date(start + minutes * 60_000);
+  /** Answers only the first question of each slice, then ends the way `how` says. */
+  const cut = (how: "stops" | "throws") => (async (o: CrawlBatchOptions) => {
+    calls.push(o);
+    const id = `cut${n++}`;
+    sqlite.prepare("INSERT INTO crawl_batches (id, brand_id, status, created_at, errors_json) VALUES (?, 'b1', 'failed', ?, '[]')").run(id, at(0).toISOString());
+    o.onStarted?.(id);
+    answer("chatgpt", o.promptIdsByEngine!.chatgpt![0], start + 1000, id);
+    if (how === "throws") throw new Error("disk full");
+    atStop = state(); // what a process that dies here leaves behind
+    return id;
+  }) as unknown as typeof real;
+  let atStop: Record<string, unknown> = {};
+  try {
+    setSettings("engine_settings", { mode: "hybrid", keysFirst: ["chatgpt"], gemini: false, copilot: false, perplexity: false, google_aio: false, google_ai_mode: false });
+    setSettings("byok_api_keys", { dataforseo: "a:b" });
+    setSettings("crawler_settings", { scheduleEnabled: true, scheduleHour: 9, scheduleTimeZone: "UTC", schedulePromptsPerDay: 4, paidDailyLimitUsd: 100 });
+
+    CrawlerOrchestrator.executeBatch = cut("stops");
+    await runScheduledAuditsIfDue(at(0));
+    const planned = calls[0].promptIdsByEngine!.chatgpt!;
+    assert.equal(planned.length, 4);
+
+    // Restarted 10 minutes later: the open three are asked at once, the answered one is not
+    setSettings("schedule_state", atStop);
+    await runScheduledAuditsIfDue(at(10));
+    assert.deepEqual(calls[1].promptIdsByEngine, { chatgpt: planned.slice(1) });
+    assert.equal(calls.length, 2, "no second daily audit");
+
+    // A slice that stops PrismGEO every time ends after the day's follow-ups
+    for (let i = 0; i < 8; i++) {
+      setSettings("schedule_state", atStop);
+      await runScheduledAuditsIfDue(at(20 + i));
+    }
+    assert.ok(calls.length <= 5, `${calls.length} slices`);
+
+    // The next day starts its own audit and does not carry the old one over
+    calls = [];
+    setSettings("schedule_state", atStop);
+    CrawlerOrchestrator.executeBatch = fake(() => true, "error", start + 86_400_000) as typeof real;
+    await runScheduledAuditsIfDue(at(24 * 60));
+    assert.deepEqual([calls.length, calls[0].promptIdsByEngine!.chatgpt!.length], [1, 4]);
+    assert.equal(state().followUps.b1, undefined, "nothing left open after a complete audit");
+
+    // An audit that fails after it started is followed up after the usual gap, not every minute
+    calls = [];
+    setSettings("schedule_state", {});
+    sqlite.exec("DELETE FROM prompt_runs");
+    CrawlerOrchestrator.executeBatch = cut("throws");
+    await runScheduledAuditsIfDue(at(0));
+    await runScheduledAuditsIfDue(at(1));
+    assert.equal(calls.length, 1);
+    assert.equal(state().followUps.b1.next, at(120).toISOString());
+  } finally {
+    CrawlerOrchestrator.executeBatch = real;
+    setSettings("byok_api_keys", {});
+    setSettings("schedule_state", {});
+  }
+});

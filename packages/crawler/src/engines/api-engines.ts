@@ -1,6 +1,6 @@
 import { EngineBlockedError, assertRealAnswer, cleanCitationUrl, type EngineAnswer } from "./browser-session";
 import { ApiBudgetError, noteSerpApiAccountError, serpApiKeys, spendSerpApi } from "./serpapi-quota";
-import { ESTIMATED_COST_USD, FreeRouteEmptyError, PaidBudgetError, ROUTE_TIER, admitPaidCall, clearPaidRouteEmpty, markPaidRouteEmpty } from "./cost-ladder";
+import { ESTIMATED_COST_USD, FreeRouteEmptyError, PaidBudgetError, ROUTE_TIER, admitPaidCall, clearPaidRouteEmpty, markPaidRouteEmpty, refusedLastTime, type RouteKind } from "./cost-ladder";
 import { NoAiOverviewError } from "./google-aio";
 import { ProviderAccountError, markdownToText, organicFrom, runDataForSeo, type DataForSeoOptions } from "./dataforseo";
 
@@ -85,7 +85,16 @@ export function apiKeyFor(engine: string, keys: ApiKeys): string {
 export function apiRouteLabel(engine: string, keys: ApiKeys): string | null {
   const route = apiRouteFor(engine, keys);
   if (!route) return null;
-  return { dataforseo: "DataForSEO", gemini: "Gemini API", openai: "OpenAI API", perplexity: "Perplexity API", serpapi: "SerpApi", apify: "Apify" }[route.kind];
+  return ROUTE_NAME[route.kind];
+}
+
+const ROUTE_NAME: Record<RouteKind, string> = { dataforseo: "DataForSEO", gemini: "Gemini API", openai: "OpenAI API", perplexity: "Perplexity API", serpapi: "SerpApi", apify: "Apify" };
+
+/** Every key route an engine really has, in the order they are asked ("SerpApi, then DataForSEO"); refused keys are left out. */
+export function apiRouteOrder(engine: string, keys: ApiKeys): string | null {
+  const kinds = [...new Set(apiRoutesFor(engine, keys).map((r) => r.kind))];
+  const usable = kinds.filter((k) => !refusedLastTime(k));
+  return (usable.length ? usable : kinds).map((k) => ROUTE_NAME[k]).join(", then ") || null;
 }
 
 /**

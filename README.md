@@ -20,7 +20,7 @@ Everything runs on your machine: a Next.js dashboard, a Playwright crawler and a
 
 PrismGEO is in public beta. This is what has been tested, and what has not:
 
-- **Automated checks on every push:** lint, type checks for every package, 230+ unit and integration tests, a production build on Node 22.13 and 24, a dependency audit, a Docker build, and a fresh install that starts and opens the setup wizard on Ubuntu, macOS and Windows ([CI](https://github.com/IliasSami/prism-geo/actions/workflows/ci.yml)).
+- **Automated checks on every push:** lint, type checks for every package, more than 300 unit and integration tests, a production build on Node 22.13 and 24, a dependency audit, a Docker build, and a fresh install that starts and opens the setup wizard on Ubuntu, macOS and Windows ([CI](https://github.com/IliasSami/prism-geo/actions/workflows/ci.yml)).
 - **A real audit (October 2026):** 110 buyer questions for a real ecommerce SaaS brand and 5 competitors, run from one laptop with no API keys. ChatGPT (logged out) returned 133 answers and Gemini (logged out) 129, all stored with their sources, mentions and stance. Real-world problems found in that audit are fixed in [CHANGELOG.md](CHANGELOG.md) (for example, an engine's "I encountered an error" reply is now a failure, not an answer).
 - **What didn't work without keys:** Google blocked AI Overviews and AI Mode for the automated browser on that connection, and logged-out Perplexity hit its anonymous cap after a few questions. PrismGEO recorded these as failures with the reason, as designed. For dependable Google and Perplexity data, add a free SerpApi key and a free Gemini key, or a signed-in session ([below](#staying-within-free-limits-automatic)).
 - **Live-verified 1–2 November 2026** with signed-in sessions on all five engines: human checks and sign-ins raised in the bell and completed by a person while the audit waited; ChatGPT's signed-in session ignoring automated questions (now asked logged out instead, and labelled so); Copilot's move to copilot.com (its page currently fails to load its own texts and keeps questions unsent, reported as "not accepted").
@@ -62,6 +62,8 @@ Open **http://localhost:3333**. The installer downloads PrismGEO, its dependenci
 
 **Keep it running** (for the autopilot and the schedule): `pnpm service:install` runs PrismGEO in the background, starts it at login and restarts it if it stops (macOS launchd, Linux systemd user service, Windows logon task). `pnpm service:status` checks it, `pnpm service:uninstall` removes it. Logs go to `data/logs/service.log`.
 
+**Hear about problems:** `pnpm health` checks that the server answers, the daily audit ran, every engine answered in the last 48 hours, nobody is needed for a human check, and balances and keys work. It asks no engine and uses no AI model. Run it once a day from cron or launchd with `--notify`: a problem then shows as a desktop notification and, with `PRISMGEO_ALERT_WEBHOOK` set, in your chat. It exits with 1 when something is wrong. `--backups=<folder>` also checks the age of your own backups.
+
 **Docker** (no Node.js needed): see [Docker](#docker).
 
 ## How to use it, step by step
@@ -97,7 +99,7 @@ Modes (Settings → Engines & access): **Browser only**, **Keys and provider onl
 
 In **Hybrid** mode every question goes to the cheapest route that can answer it now:
 
-1. **Free: the browser on this computer** (logged out or with your signed-in sessions), within the safe hourly and daily budgets below. The hourly cap is waited out inside the audit; it never triggers a paid call. The browser is skipped while it rests after a block, and for an engine whose recent browser answers were mostly tailored to this computer's country (those answers are left out of reports, so they are not a free route in practice).
+1. **Free: the browser on this computer** (logged out or with your signed-in sessions), within the safe hourly and daily budgets below. The hourly cap is waited out inside the audit; it never triggers a paid call. The browser is skipped while it rests after a block, and for an engine whose recent browser answers were mostly tailored to this computer's country (they are marked as tailored, and say little about your market).
 2. **Free allowances of keys:** SerpApi's free plan (spread over the days, see *Use the SerpApi plan by day*) and a Gemini API key's own quota. Google's free Gemini keys have no quota for answers with web search on current models (checked 27 December 2026), so they are skipped until billing is on.
 3. **Paid, cheapest first:** DataForSEO (it reports the real cost of each answer), then OpenAI, a Perplexity key or Apify, at most **Settings → Schedule → Spending → Paid answers, at most per day** (default $0.50; 0 = never pay). Routes that report no price are counted at a deliberately high estimate and marked `costEstimated`.
 
@@ -238,7 +240,7 @@ How it is enforced:
 - Requests made on the computer itself keep full access without signing in. Requests that came through Cloudflare never count as local. If `PRISMGEO_HOST` is not a loopback address (Docker), nothing counts as local: name the first admins in `PRISMGEO_ADMIN_EMAILS`.
 - Through the public address the MCP endpoint needs the person's sign-in and offers only the tools their role allows; the shared connector token works on the computer itself only.
 - If only one of the two Access variables is set, remote requests are refused.
-- People and the activity log are in `data/team.db`, separate from the main database. The normal backup does not include it: use **Settings → Data → Team data** as well.
+- People and the activity log are in `data/team.db`, separate from the main database. The backup you download in the dashboard does not include it: use **Settings → Data → Team data** as well.
 - If requests arrive through the team address while no login is configured, they are refused.
 
 What the team gets, by role:

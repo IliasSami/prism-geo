@@ -218,6 +218,15 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
       });
     };
 
+    /**
+     * Notes at the start of a slice what it is to ask, due at once. When the slice ends this is
+     * replaced; when the process stops in the middle (computer restarted, user logged out) it is what
+     * is left, so the next start of PrismGEO asks the day's open questions instead of dropping them.
+     * `count` goes up with every slice that starts, so a slice that keeps crashing PrismGEO ends too.
+     */
+    const noteOpen = (brandId: string, count: number, day: Pick<FollowUp, "since" | "targets">) =>
+      updateState((s) => ({ ...s, followUps: { ...(s.followUps || {}), [brandId]: { date: local.date, engines: Object.keys(day.targets ?? {}), next: now.toISOString(), count, ...day } } }));
+
     /** Looks again after the usual gap; counts as one of the day's follow-ups, so it ends as before. */
     const postpone = (brandId: string, f: FollowUp, waiting: string[]) => scheduleFollowUp(brandId, null, f.count + 1, waiting, { since: f.since, targets: f.targets });
 
@@ -246,7 +255,10 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
           promptIdsByEngine,
           engines: ready,
           sampleSize,
-          onStarted: (id) => noteBatch(id, true),
+          onStarted: (id) => {
+            noteBatch(id, true);
+            noteOpen(brandId, f.count + 1, { since: f.since, targets: f.targets });
+          },
         });
         // Engines left out this time stay on the list for the next one
         scheduleFollowUp(brandId, batchId, f.count + 1, followEngines.filter((e) => !ready.includes(e)), { since: f.since, targets: f.targets });
@@ -297,6 +309,7 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
           onStarted: (id) => {
             markStarted(brand.id);
             noteBatch(id);
+            noteOpen(brand.id, 0, day);
           },
         });
         scheduleFollowUp(brand.id, batchId, 0, later, day);
@@ -307,6 +320,8 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
         } else {
           console.error(`[Scheduler] ${brand.name} audit failed:`, (err as Error).message);
           if (!doneToday(brand.id)) pending++;
+          // Started, then failed: its open questions are asked after the usual gap, not at once
+          else scheduleFollowUp(brand.id, null, 0, engines.filter((e) => targets[e].length), day);
         }
       }
     }
