@@ -18,7 +18,7 @@ Engines you measured through the free browser are asked through a data provider 
 
 ## The free allowance
 
-Per day, over the whole Cloudflare account: 100,000 requests, 5 million rows read, 100,000 rows written, 13,000 GB-s. Measured with about 25,000 rows of data: an audit of 150 answers reads about 150,000 rows and writes about 3,500. Once an allowance is used, **every** request fails until midnight UTC, so do not copy the data in repeatedly, and do not keep a second copy in the same account.
+Per day, over the whole Cloudflare account: 100,000 requests, 5 million rows read, 100,000 rows written, 13,000 GB-s. Measured with about 25,000 rows of data: an audit of 150 answers reads about 150,000 rows and writes about 3,500. Once an allowance is used, **every** request fails until midnight UTC (measured once: it lasted 30 to 60 minutes longer), so do not copy the data in repeatedly, and do not keep a second copy in the same account.
 
 ## Set it up
 

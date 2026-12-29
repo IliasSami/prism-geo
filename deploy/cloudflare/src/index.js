@@ -33,13 +33,27 @@ export default {
     } else if (!local && !request.headers.get("cf-access-jwt-assertion") && !(url.pathname === "/api/mcp" && request.headers.get("authorization"))) {
       return refuse(403, "Sign-in is required. Use your team's PrismGEO address.");
     }
-    return hub(env).fetch(request);
+    try {
+      return await hub(env).fetch(request);
+    } catch (error) {
+      if (!allowanceUsed(error)) throw error;
+      return refuse(503, "Cloudflare's free daily allowance is used up. PrismGEO is back soon after midnight UTC. No data is lost.");
+    }
   },
-  /** Wakes the Durable Object in case its alarm was lost. */
+  /** Wakes the Durable Object in case its alarm was lost. With the checks off there is nothing to wake it for. */
   async scheduled(_event, env) {
-    await hub(env).wake();
+    if (env.CHECKS !== "on") return;
+    try {
+      await hub(env).wake();
+    } catch (error) {
+      if (!allowanceUsed(error)) throw error;
+      console.warn("Free daily allowance used up: the next wake-up tries again");
+    }
   },
 };
+
+/** Once the account's free daily allowance is used, every call to the object fails until it is lifted. */
+const allowanceUsed = (error) => /free tier/i.test(String(error?.message ?? error));
 
 const hub = (env) => env.HUB.getByName("main");
 
@@ -108,9 +122,9 @@ export class PrismGeo extends DurableObject {
 
   /** Checks soon after every start, so what a restart cut off goes on at once; otherwise keeps the alarm. */
   async wake() {
-    if (this.awake && (await this.ctx.storage.getAlarm()) !== null) return;
+    if (this.awake && (this.env.CHECKS !== "on" || (await this.ctx.storage.getAlarm()) !== null)) return;
     this.awake = true;
-    await this.ctx.storage.setAlarm(Date.now() + 3_000);
+    if (this.env.CHECKS === "on") await this.ctx.storage.setAlarm(Date.now() + 3_000);
   }
 
   /**
@@ -121,7 +135,7 @@ export class PrismGeo extends DurableObject {
     this.awake = true;
     const before = globalThis.__prismRowsRead ?? 0;
     // Set first, so a check that fails or is cut off is followed by another
-    await this.ctx.storage.setAlarm(Date.now() + CHECK_MS);
+    if (this.env.CHECKS === "on") await this.ctx.storage.setAlarm(Date.now() + CHECK_MS);
     if (this.env.CHECKS === "on" && (globalThis.__prismNextCheck ?? 0) <= Date.now()) {
       globalThis.__prismNextCheck = Date.now() + CHECK_MS - 5_000;
       // The app's start-up (its first request) hands over the check
