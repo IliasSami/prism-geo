@@ -8,6 +8,7 @@ import { paidRouteEmpty, paidSpentTodayUsd, paidDailyLimitUsd } from "./engines/
 import { isProfileConnected } from "./engines/profiles";
 import { serpApiKeyStates, serpApiMonthUsed } from "./engines/serpapi-quota";
 import { listActionRequests } from "./queue/action-requests";
+import { inCharge } from "./queue/in-charge";
 import { isValidTimeZone, serverTimeZone, zonedDateHour, dailyAuditState, type ScheduleSettings } from "./queue/scheduler";
 
 /**
@@ -89,6 +90,20 @@ export async function checkHealth(opts: { url: string; backupDir?: string; now?:
     const newest = newestBackup(opts.backupDir);
     if (!newest) problems.push(`No database backup found in ${opts.backupDir}.`);
     else if (now.getTime() - newest > 30 * HOUR) problems.push(`The last database backup is ${Math.floor((now.getTime() - newest) / HOUR)} hours old. Check the backup job.`);
+  }
+
+  // 7. The standby (deploy/cloudflare): without contact this PrismGEO stops asking after some hours
+  if (process.env.PRISMGEO_STANDBY_FILE) {
+    let state: { main?: string; checkedAt?: number; syncedAt?: number } = {};
+    try {
+      state = JSON.parse(fs.readFileSync(process.env.PRISMGEO_STANDBY_FILE, "utf8"));
+    } catch {
+      // reported as no contact
+    }
+    const silent = (now.getTime() - (state.checkedAt ?? 0)) / HOUR;
+    if (state.main === "cloud") notes.push("The standby on Cloudflare asks the questions at the moment.");
+    if (silent > 2) problems.push(`No contact with the standby on Cloudflare${state.checkedAt ? ` for ${Math.floor(silent)} hours` : ""}. ${inCharge(now.getTime()) ? "Audits stop here after 5 hours without contact" : "Audits do not run here now, so nothing is asked twice"}. Check the internet connection and the standby.mjs job.`);
+    else if (now.getTime() - (state.syncedAt ?? 0) > 30 * HOUR) problems.push("The standby on Cloudflare has had no complete copy of the data for over 30 hours. See the log of the standby.mjs job.");
   }
   return { problems, notes };
 }
