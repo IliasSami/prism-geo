@@ -1,5 +1,6 @@
 import { DurableObject, WorkerEntrypoint } from "cloudflare:workers";
 import app from "../../../apps/web/.open-next/worker.js";
+import { ask, check, TAKE_OVER_MS } from "./standby.js";
 
 /**
  * PrismGEO on Cloudflare's free plan. A Worker may compute for 10 ms per request there, too little
@@ -8,6 +9,8 @@ import app from "../../../apps/web/.open-next/worker.js";
  * SQLite database. Its alarm replaces the once-a-minute check of the version on a computer.
  */
 const CHECK_MS = 5 * 60_000;
+/** While the computer is in charge there is only its silence to watch. */
+const WATCH_MS = 15 * 60_000;
 const BUSY_MS = 15_000;
 const DATA_PATH = "/__data/";
 
@@ -37,12 +40,12 @@ export default {
       return await hub(env).fetch(request);
     } catch (error) {
       if (!allowanceUsed(error)) throw error;
-      return refuse(503, "Cloudflare's free daily allowance is used up. PrismGEO is back soon after midnight UTC. No data is lost.");
+      return refuse(503, "Cloudflare's free daily allowance is used up. PrismGEO is back soon after midnight UTC. No data is lost.", { "x-prismgeo-allowance": "used" });
     }
   },
   /** Wakes the Durable Object in case its alarm was lost. With the checks off there is nothing to wake it for. */
   async scheduled(_event, env) {
-    if (env.CHECKS !== "on") return;
+    if (!awakeFor(env)) return;
     try {
       await hub(env).wake();
     } catch (error) {
@@ -54,6 +57,9 @@ export default {
 
 /** Once the account's free daily allowance is used, every call to the object fails until it is lifted. */
 const allowanceUsed = (error) => /free tier/i.test(String(error?.message ?? error));
+
+/** CHECKS: "off" = only shows the data, "on" = asks the questions, "standby" = asks them while the computer is silent. */
+const awakeFor = (env) => env.CHECKS === "on" || env.CHECKS === "standby";
 
 const hub = (env) => env.HUB.getByName("main");
 
@@ -90,15 +96,34 @@ export class PrismGeo extends DurableObject {
     globalThis.__prismNextCheck = 0;
     globalThis.__prismForget?.();
     for (const forget of globalThis.__prismOnRestart ?? []) forget();
+    globalThis.__prismInCharge = () => env.CHECKS !== "standby" || this.standby().main === "cloud";
     globalThis.fetch = (input, init) => {
       const request = new Request(input, init);
       return ctx.exports.Outbound.fetch(request);
     };
   }
 
+  /** Who is in charge (standby.js). Kept with the data, so it outlives restarts and new versions. */
+  standby(next) {
+    if (next) this.ctx.storage.kv.put("standby", next);
+    return next ?? this.ctx.storage.kv.get("standby") ?? { main: "computer" };
+  }
+
+  /** An audit is running here, or about to start. */
+  busy() {
+    return Boolean(globalThis.__prismActiveBatches?.size);
+  }
+
   async fetch(request) {
     const url = new URL(request.url);
     if (url.pathname.startsWith(DATA_PATH)) return this.data(request, url);
+    if (this.env.CHECKS === "standby") {
+      const { main } = this.standby();
+      // The team address asks where to send people
+      if (url.pathname === "/__standby") return Response.json({ main: main === "cloud" ? "cloud" : "computer" }, { headers: { "cache-control": "no-store" } });
+      // A change made in this copy would be overwritten by the computer's data
+      if (main !== "cloud" && !["GET", "HEAD"].includes(request.method)) return Response.json({ error: "This is the standby copy: it can be read, but not changed, until the main PrismGEO answers again or this copy takes over." }, { status: 503, headers: { "cache-control": "no-store", "retry-after": "600" } });
+    }
     await this.wake();
     const headers = new Headers(request.headers);
     // Marks a client could have sent are replaced, never kept
@@ -122,9 +147,9 @@ export class PrismGeo extends DurableObject {
 
   /** Checks soon after every start, so what a restart cut off goes on at once; otherwise keeps the alarm. */
   async wake() {
-    if (this.awake && (this.env.CHECKS !== "on" || (await this.ctx.storage.getAlarm()) !== null)) return;
+    if (this.awake && (!awakeFor(this.env) || (await this.ctx.storage.getAlarm()) !== null)) return;
     this.awake = true;
-    if (this.env.CHECKS === "on") await this.ctx.storage.setAlarm(Date.now() + 3_000);
+    if (awakeFor(this.env)) await this.ctx.storage.setAlarm(Date.now() + 3_000);
   }
 
   /**
@@ -135,8 +160,17 @@ export class PrismGeo extends DurableObject {
     this.awake = true;
     const before = globalThis.__prismRowsRead ?? 0;
     // Set first, so a check that fails or is cut off is followed by another
-    if (this.env.CHECKS === "on") await this.ctx.storage.setAlarm(Date.now() + CHECK_MS);
-    if (this.env.CHECKS === "on" && (globalThis.__prismNextCheck ?? 0) <= Date.now()) {
+    if (awakeFor(this.env)) await this.ctx.storage.setAlarm(Date.now() + CHECK_MS);
+    if (this.env.CHECKS === "standby") {
+      const was = this.standby();
+      const now = this.standby(check(was, Date.now(), Number(this.env.TAKE_OVER_MIN) * 60_000 || TAKE_OVER_MS));
+      if (now.main === "cloud" && was.main !== "cloud") {
+        console.warn("The computer is silent: the standby takes over");
+        globalThis.__prismForget?.();
+      }
+      if (now.main !== "cloud") return void (await this.ctx.storage.setAlarm(Date.now() + Math.min(WATCH_MS, Number(this.env.TAKE_OVER_MIN) * 30_000 || WATCH_MS)));
+    }
+    if (awakeFor(this.env) && (globalThis.__prismNextCheck ?? 0) <= Date.now()) {
       globalThis.__prismNextCheck = Date.now() + CHECK_MS - 5_000;
       // The app's start-up (its first request) hands over the check
       if (typeof globalThis.__prismScheduler !== "function") await (await this.app("/api/health")).arrayBuffer();
@@ -164,6 +198,13 @@ export class PrismGeo extends DurableObject {
         schema: sql.exec("SELECT type, tbl_name AS 'table', sql FROM sqlite_master WHERE sql IS NOT NULL AND name NOT LIKE '_cf_%' AND tbl_name <> '_schema_version'").toArray().filter((s) => tables.includes(s.table)),
         versions: tables.includes("_schema_version") ? Object.fromEntries(sql.exec("SELECT name, version FROM _schema_version").toArray().map((v) => [v.name, v.version])) : {},
         rowsRead: globalThis.__prismRowsRead ?? 0, rowsWritten: globalThis.__prismRowsWritten ?? 0, bytes: sql.databaseSize, tables: Object.fromEntries(tables.map((t) => [t, sql.exec(`SELECT COUNT(*) AS n FROM ${quote(t)}`).one().n])) });
+    if (action === "standby" && request.method === "POST") {
+      if (this.env.CHECKS !== "standby") return Response.json({ error: "CHECKS is not \"standby\"" }, { status: 409 });
+      const answer = ask(this.standby(), (await request.json()).action, Date.now(), this.busy());
+      if (answer.ok) this.standby(answer.state);
+      await this.wake();
+      return Response.json({ ok: answer.ok, main: answer.state.main ?? "computer", busy: this.busy(), synced: Boolean(answer.state.syncedAt) });
+    }
     if (action === "restart" && request.method === "POST") {
       // Starts the newest version at once; an audit that is running is cut off and resumed
       setTimeout(() => this.ctx.abort("Restart asked for"), 200);
@@ -178,6 +219,8 @@ export class PrismGeo extends DurableObject {
       return Response.json({ rows, next: rows.length === limit ? rows.at(-1)._rowid : null });
     }
     if (action === "import" && request.method === "POST") {
+      // Its own answers, given while the computer was silent, must be collected first
+      if (this.env.CHECKS === "standby" && (this.standby().main ?? "computer") !== "computer") return Response.json({ error: "The standby is in charge" }, { status: 409 });
       const { rows = [], remove = [], pk } = await request.json();
       const columns = new Set(sql.exec(`PRAGMA table_info(${quote(table)})`).toArray().map((c) => c.name));
       const known = (names) => names.every((n) => columns.has(n));
@@ -201,4 +244,4 @@ export class PrismGeo extends DurableObject {
   }
 }
 
-const refuse = (status, text) => new Response(text, { status, headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });
+const refuse = (status, text, more) => new Response(text, { status, headers: { ...more, "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex" } });

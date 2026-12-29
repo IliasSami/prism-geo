@@ -9,6 +9,7 @@ export * from "./queue/crawler-orchestrator";
 export * from "./engines/profiles";
 export * from "./engines/api-engines";
 export * from "./queue/scheduler";
+export * from "./queue/in-charge";
 export * from "./engines/remedies";
 export * from "./net/safe-fetch";
 export * from "./queue/reanalyze";

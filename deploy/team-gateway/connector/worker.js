@@ -20,20 +20,27 @@ export default {
     const ip = request.headers.get("cf-connecting-ip");
     if (ip) headers.set("x-forwarded-for", ip);
 
+    // PrismGEO on Cloudflare (deploy/cloudflare) has its own address, which checks the sign-in too:
+    // CLOUD_ADDRESS sends everything there, STANDBY_ADDRESS only what the computer cannot answer
+    const standby = env.STANDBY_ADDRESS;
+    // A body can be read once; it is kept while a second place may have to answer
+    const body = standby && request.body ? await request.arrayBuffer() : request.body;
+    const send = (base, ask) => ask(new Request(`${base}${url.pathname}${url.search}`, { method: request.method, headers, body, redirect: "manual", ...(body && !standby && { duplex: "half" }) }));
+    const cloud = (address) => send(address, (request) => fetch(request));
+
     let response;
     try {
+      if (env.CLOUD_ADDRESS) response = await cloud(env.CLOUD_ADDRESS);
+      else if (standby && (await inCharge(standby, headers)) === "cloud") response = await cloud(standby);
       // The host and port of the VPC service decide where this goes; the URL only sets Host
-      // PrismGEO on Cloudflare itself (deploy/cloudflare) is reached at its own address, which checks the sign-in too
-      const cloud = env.CLOUD_ADDRESS && ((request) => fetch(request));
-      const base = env.CLOUD_ADDRESS || "http://localhost";
-      response = await (cloud || ((request) => env.PRISMGEO.fetch(request)))(new Request(`${base}${url.pathname}${url.search}`, { method: request.method, headers, body: request.body, redirect: "manual", ...(request.body && { duplex: "half" }) }));
+      else response = await send("http://localhost", (request) => env.PRISMGEO.fetch(request));
     } catch (err) {
       console.error(`PrismGEO did not answer: ${err?.message ?? err}`);
-      return unreachable(request);
     }
     // What the tunnel itself answers when the app behind it is not running
-    const fromApp = response.headers.get("content-type")?.includes("json");
-    if ((response.status === 502 || response.status === 530) && !fromApp) return unreachable(request);
+    const down = (r) => !r || ((r.status === 502 || r.status === 530) && !r.headers.get("content-type")?.includes("json"));
+    if (down(response) && standby) response = await cloud(standby).catch(() => undefined);
+    if (down(response)) return unreachable(request);
 
     const location = response.headers.get("location");
     if (!location) return response;
@@ -44,6 +51,22 @@ export default {
     return out;
   },
 };
+
+let known = { main: "computer", until: 0 };
+
+/** Who is in charge, asked at most once a minute. A computer that is back is not used before it has the standby's data. */
+async function inCharge(standby, headers) {
+  if (Date.now() < known.until) return known.main;
+  try {
+    const pass = headers.get("cf-access-jwt-assertion") ?? "";
+    const answer = await fetch(`${standby}/__standby`, { headers: { "cf-access-jwt-assertion": pass }, signal: AbortSignal.timeout(3_000) });
+    if (answer.ok) known.main = (await answer.json()).main;
+  } catch {
+    // The last answer stands
+  }
+  known.until = Date.now() + 60_000;
+  return known.main;
+}
 
 function unreachable(request) {
   const headers = { "cache-control": "no-store", "retry-after": "60" };

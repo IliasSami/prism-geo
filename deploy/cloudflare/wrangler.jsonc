@@ -15,6 +15,7 @@
   "triggers": { "crons": ["*/30 * * * *"] },
   // Set DATA_KEY (32 characters or more) as a secret; it opens /__data/ for copying the data
   "vars": {
+    // "off": only shows the data. "on": asks the daily questions. "standby": asks them while the computer is silent
     "CHECKS": "off",
     "TEAM_HOST": "prismgeo.<your-subdomain>.workers.dev",
     "PRISMGEO_URL": "https://prismgeo.<your-subdomain>.workers.dev",
@@ -23,6 +24,8 @@
     "PRISMGEO_NO_NOTIFY": "1",
     "PRISMGEO_NO_BROWSER": "1",
     "PRISMGEO_PERSON_WAIT_MIN": "0",
+    // Engines not asked here, for example "perplexity"
+    "PRISMGEO_PAUSED_ENGINES": "",
     "PRISMGEO_TIME_ZONE": "UTC",
     "PRISMGEO_CONNECTION_COUNTRY": "us",
     "PRISMGEO_ACCESS_TEAM_DOMAIN": "<team>.cloudflareaccess.com",

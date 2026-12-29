@@ -1,10 +1,12 @@
 import { onRestart } from "../restart";
+import { engineSettingsHere } from "../engines/engine-settings";
+import { inCharge } from "./in-charge";
 import { ENGINE_IDS } from "@prismgeo/core";
 import { getActiveBrand, getRawDb, getSettings, setSettings } from "@prismgeo/db";
 import { runPendingCalibration } from "./calibrate";
 import { browserOnlyLeft, engineRoomVia, runAutopilot } from "./autopilot";
 import { runTeamQueue, yieldTeamAudit } from "./team-queue";
-import { CrawlerOrchestrator, BatchRunningError, recoverInterruptedBatches, type EngineName } from "./crawler-orchestrator";
+import { CrawlerOrchestrator, BatchRunningError, NotInChargeError, recoverInterruptedBatches, type EngineName } from "./crawler-orchestrator";
 
 /**
  * Rolling daily audits. Instead of asking every prompt at once (which trips per-IP rate limits
@@ -208,7 +210,7 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
   running = true;
   try {
     const sqlite = getRawDb();
-    const engineSettings = getSettings<Record<string, unknown>>("engine_settings", {});
+    const engineSettings = engineSettingsHere<Record<string, unknown>>();
     const engines = ALL_ENGINES.filter((e) => engineSettings[e] !== false);
     const perDay = Math.min(200, Math.max(1, Number(settings.schedulePromptsPerDay ?? 15)));
     const sampleSize = Math.min(5, Math.max(1, Number(settings.sampleSize ?? 1)));
@@ -268,7 +270,7 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
         // Engines left out this time, or with room for only some of their questions, stay on the list
         scheduleFollowUp(brandId, batchId, f.count + 1, followEngines.filter((e) => (promptIdsByEngine[e]?.length ?? 0) < missed[e].length), { since: f.since, targets: f.targets });
       } catch (err) {
-        if (err instanceof BatchRunningError) continue; // retried on the next check
+        if (err instanceof BatchRunningError || err instanceof NotInChargeError) continue; // retried on the next check
         console.error("[Scheduler] Follow-up slice failed:", (err as Error).message);
         scheduleFollowUp(brandId, null, FOLLOW_UPS_PER_DAY);
       }
@@ -319,7 +321,7 @@ export async function runScheduledAuditsIfDue(now = new Date()): Promise<void> {
         });
         scheduleFollowUp(brand.id, batchId, 0, later, day);
       } catch (err) {
-        if (err instanceof BatchRunningError) {
+        if (err instanceof BatchRunningError || err instanceof NotInChargeError) {
           pending++;
           console.log(`[Scheduler] ${brand.name}: a batch is already running; will retry later today`);
         } else {
@@ -386,8 +388,10 @@ export function startScheduler(): void {
   if (g.__prismScheduler) return;
   // Batches left "running" by a previous process must not block audits or brand deletion
   recoverInterruptedBatches();
-  const check = () =>
-    Promise.all([
+  const check = async () => {
+    // The other place (computer or standby) asks the questions now
+    if (!inCharge()) return;
+    await Promise.all([
       runScheduledAuditsIfDue().catch((err) => console.error("[Scheduler]", err)),
       // A queued calibration of Google's location signal starts by itself once nothing blocks it
       runPendingCalibration(getActiveBrand()?.id ?? null).catch((err) => console.error("[Calibration]", err)),
@@ -398,6 +402,7 @@ export function startScheduler(): void {
         .then(() => runTeamQueue())
         .catch((err) => console.error("[Team queue]", err)),
     ]);
+  };
   // On Cloudflare nothing runs between requests: its alarm makes the check (deploy/cloudflare)
   g.__prismScheduler = g.__prismStorage ? check : setInterval(check, 60_000);
   console.log("[Scheduler] Rolling audit scheduler started");

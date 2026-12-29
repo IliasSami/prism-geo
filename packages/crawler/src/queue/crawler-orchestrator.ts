@@ -1,5 +1,6 @@
 import { onRestart } from "../restart";
 import { engineSettingsHere, noBrowserHere } from "../engines/engine-settings";
+import { inCharge } from "./in-charge";
 import { getSettings, getRawDb, nowIso, rowToBrand, transaction } from "@prismgeo/db";
 import {
   ReverseRagParser,
@@ -109,6 +110,14 @@ export interface RunFailure {
 }
 
 /** Another batch is already crawling this brand (in this or another process). */
+/** See in-charge.ts: the standby (or the computer it stands in for) asks the questions at the moment. */
+export class NotInChargeError extends Error {
+  constructor() {
+    super("Audits run on the other PrismGEO at the moment (computer or standby), so nothing is asked twice. This one takes over again by itself.");
+    this.name = "NotInChargeError";
+  }
+}
+
 export class BatchRunningError extends Error {
   constructor(readonly runningBatchId: string) {
     super(`A crawl batch is already running for this client (${runningBatchId}). Wait for it to finish.`);
@@ -453,6 +462,8 @@ export class CrawlerOrchestrator {
     // Without a screen nobody can open the window, so the request is raised but nothing waits for it
     const waitForPersonMs = Math.max(0, options.personWaitMs ?? (canShowWindow() ? personWaitMs() : 0));
     const requestedEngines: EngineName[] = options.engines || [...ENGINE_IDS];
+
+    if (!inCharge()) throw new NotInChargeError();
 
     // 1. Fetch brand and competitor configurations
     const sqlite = getRawDb();

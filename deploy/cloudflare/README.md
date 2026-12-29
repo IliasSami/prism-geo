@@ -43,6 +43,28 @@ Per day, over the whole Cloudflare account: 100,000 requests, 5 million rows rea
 
 To go back, turn `CHECKS` off, save the data with `pull-data.mjs` and start PrismGEO on the computer with those files.
 
+## As a standby for your computer
+
+The computer keeps asking the questions, with its browsers and at the same cost, and Cloudflare takes over only when the computer is silent. Set `CHECKS` to `standby` instead of `on`, and on the computer:
+
+1. Run this every 10 minutes (launchd, cron, Task Scheduler). It reports that PrismGEO works and sends what changed:
+
+   ```bash
+   DATA_KEY=… node deploy/cloudflare/standby.mjs https://prismgeo.<your-subdomain>.workers.dev data <folder for its own files>
+   ```
+
+2. When it has run once, start PrismGEO with `PRISMGEO_STANDBY_FILE=<folder for its own files>/state.json`.
+3. Set `STANDBY_ADDRESS` on the team gateway's connector to the Worker's address: the team address then uses the standby whenever the computer does not answer.
+
+Only one of the two asks questions:
+
+- A computer that has not reached the standby for 5 hours stops asking. The standby takes over after 6 hours of silence it has watched itself. Until then its copy can be read but not changed.
+- The standby goes on with the day's open questions, within the same daily cap. `PRISMGEO_PAUSED_ENGINES` (for example `perplexity`) names engines it leaves out, because a provider would measure something else than the browser did.
+- When the computer is back, the standby finishes a running audit, its answers and changes are brought to the computer, and only then does the computer ask again. The data from before is kept in `before-hand-back`.
+- Changes made on the computer in the last minutes before it stopped are kept when it returns, unless the standby changed the same row.
+
+After an update of PrismGEO on the computer, deploy the Worker too, so both have the same tables.
+
 ## Updates and restarts
 
 A new version waits up to 5 minutes for a running audit, then restarts. An audit that is cut off is closed and the questions still open are asked again within seconds. `POST /__data/restart` (with `DATA_KEY`) restarts at once.
