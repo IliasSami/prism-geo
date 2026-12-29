@@ -24,7 +24,7 @@ const CHANNELS: Array<{ id: ChannelId; title: string; description: string; optio
   {
     id: "alerts",
     title: "Problems",
-    description: "For you: a private channel, or your own messages.",
+    description: "For you: use a private channel.",
     option: "problems",
     optionLabel: "Report problems",
     optionHint: "A missed audit, an engine without answers for two days, a human check or sign-in, a refused key, an empty balance. Each once, then once a day while it lasts.",
