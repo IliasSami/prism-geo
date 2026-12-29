@@ -90,3 +90,21 @@ test("an alert carries the problems and never throws", async () => {
   const down = (async () => { throw new Error("no"); }) as unknown as typeof fetch;
   assert.equal(await sendAlert("https://chat.example/hook", ["One"], down), false);
 });
+
+test("a standby without contact or without a full copy is reported before audits stop unnoticed", async () => {
+  const file = path.join(dir, "state.json");
+  process.env.PRISMGEO_STANDBY_FILE = file;
+  const problems = async (state: object) => {
+    fs.writeFileSync(file, JSON.stringify(state));
+    return (await check()).problems.join(" ");
+  };
+  const at = (h: number) => now.getTime() - h * 3_600_000;
+  try {
+    assert.equal(await problems({ main: "computer", checkedAt: at(0.2), syncedAt: at(0.2) }), "");
+    assert.match(await problems({ main: "computer", checkedAt: at(3), syncedAt: at(3) }), /for 3 hours.*stop here after 5 hours/);
+    assert.match(await problems({ main: "computer", checkedAt: at(7), syncedAt: at(7) }), /do not run here now/);
+    assert.match(await problems({ main: "computer", checkedAt: at(0.2), syncedAt: at(40) }), /no complete copy/);
+  } finally {
+    delete process.env.PRISMGEO_STANDBY_FILE;
+  }
+});

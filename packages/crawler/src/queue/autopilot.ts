@@ -1,3 +1,5 @@
+import { onRestart } from "../restart";
+import { engineSettingsHere, noBrowserHere } from "../engines/engine-settings";
 import { ENGINE_IDS, ENGINES } from "@prismgeo/core";
 import { getRawDb, getSettings, setSettings, nowIso } from "@prismgeo/db";
 import { CrawlerOrchestrator, BatchRunningError, closeStaleBatches, type EngineName } from "./crawler-orchestrator";
@@ -97,7 +99,7 @@ export function engineRoom(engine: EngineName, brandId: string, now = Date.now()
  * (fast pacing), or keys, whose allowance today (`left`, before the cap per audit) engines share.
  */
 export function engineRoomVia(engine: EngineName, brandId: string, now = Date.now()): { room: number; waiting: string | null; from?: "budget" | "unlimited" | "keys"; left?: number } {
-  const settings = getSettings<{ mode?: string; keysFirst?: string[]; browserOnly?: string[] }>("engine_settings", {});
+  const settings = engineSettingsHere<{ mode?: string; keysFirst?: string[]; browserOnly?: string[] }>();
   const hybrid = settings.mode !== "byok" && settings.mode !== "stealth";
   const keysFirst = hybrid && Array.isArray(settings.keysFirst) && settings.keysFirst.includes(engine);
   const noKeys = hybrid && engine !== "google_ai_mode" && Array.isArray(settings.browserOnly) && settings.browserOnly.includes(engine);
@@ -107,6 +109,7 @@ export function engineRoomVia(engine: EngineName, brandId: string, now = Date.no
   const label = ENGINES[engine].label;
   if (engine === "copilot" && !isProfileConnected("copilot")) return { room: 0, waiting: `${label} needs a signed-in Microsoft account` };
   if (engine === "google_ai_mode" && !route) return { room: 0, waiting: `${label} needs a SerpApi key, an Apify token or the DataForSEO data provider` };
+  if (noBrowserHere() && !route) return { room: 0, waiting: `${label} needs a key or a data provider: this server has no browser` };
   // Only a human check holds the engine (as in the audit itself): an expired sign-in notice does not,
   // since the engine still answers logged out
   if (openActionFor(engine, brandId)?.kind === "human_check") return { room: 0, waiting: `${label} waits for you (see the bell)` };
@@ -156,7 +159,7 @@ export function engineRoomVia(engine: EngineName, brandId: string, now = Date.no
 
 /** Questions left in 24 hours for an engine that only has its free browser; null when keys can answer it or there is no cap. */
 export function browserOnlyLeft(engine: EngineName, now = Date.now()): { left: number; perDay: number } | null {
-  const settings = getSettings<{ mode?: string; browserOnly?: string[] }>("engine_settings", {});
+  const settings = engineSettingsHere<{ mode?: string; browserOnly?: string[] }>();
   const noKeys = settings.mode === "stealth" || (settings.mode !== "byok" && settings.browserOnly?.includes(engine)) || !apiRouteFor(engine, getSettings<ApiKeys>("byok_api_keys", {}));
   if (!noKeys || engine === "google_ai_mode") return null;
   const signedIn = engine === "chatgpt" ? chatGptSignedInUsable(now) : isProfileConnected(engine);
@@ -179,6 +182,10 @@ let busy = false;
 /** True while a step is starting or running; its audit is only in the database a little later. */
 export const autopilotBusy = () => busy;
 let lastCheck = 0;
+onRestart(() => {
+  busy = false;
+  lastCheck = 0;
+});
 
 /** One autopilot step: starts the next audit slice when one can run. Called by the scheduler every minute. */
 export async function runAutopilot(now = Date.now()): Promise<void> {
@@ -202,7 +209,7 @@ export async function runAutopilot(now = Date.now()): Promise<void> {
     // Today's SerpApi share is only known once the plan was read (free; at most every 10 minutes)
     const serpapiKey = getSettings<ApiKeys>("byok_api_keys", {}).serpapi;
     if (serpapiKey) await refreshSerpApiQuota(serpapiKey, new Date(now));
-    const engineSettings = getSettings<Record<string, unknown>>("engine_settings", {});
+    const engineSettings = engineSettingsHere<Record<string, unknown>>();
     const enabled = ENGINE_IDS.filter((e) => engineSettings[e] !== false) as EngineName[];
     // Nothing switched on means nothing to cover, not "complete"
     if (enabled.length === 0) {

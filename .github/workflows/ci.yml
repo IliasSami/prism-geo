@@ -50,6 +50,31 @@ jobs:
           echo "Dockerfile: $image, pnpm-lock.yaml: $locked"
           test -n "$image" && test "$image" = "$locked"
 
+  cloudflare:
+    name: Cloudflare build
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10.34.9
+      - uses: actions/setup-node@v7
+        with:
+          node-version: "24"
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Build and bundle, without deploying
+        working-directory: apps/web
+        run: |
+          pnpm exec opennextjs-cloudflare build --config ../../deploy/cloudflare/wrangler.jsonc
+          pnpm exec wrangler deploy --config ../../deploy/cloudflare/wrangler.jsonc --dry-run
+        env:
+          PRISMGEO_TARGET: cloudflare
+          PRISMGEO_DB_PATH: ${{ runner.temp }}/cf-build.db
+
   docker:
     name: Docker image
     runs-on: ubuntu-latest

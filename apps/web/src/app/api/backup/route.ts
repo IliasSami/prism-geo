@@ -18,6 +18,7 @@ export const dynamic = "force-dynamic";
  */
 export const GET = route("backup", async (request: Request) => {
   const team = new URL(request.url).searchParams.get("part") === "team";
+  if ("__prismStorage" in globalThis) return jsonError("On Cloudflare the data is saved with deploy/cloudflare/pull-data.mjs; Cloudflare itself keeps every state of the last 30 days", 501);
   const dbPath = team ? getTeamDbPath() : getDbPath();
   if (!fs.existsSync(dbPath)) return jsonError(team ? "Nothing is stored for the team yet" : "There is no database yet", 404);
 

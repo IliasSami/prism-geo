@@ -1,4 +1,7 @@
-import { getSettings, getRawDb, nowIso, rowToBrand } from "@prismgeo/db";
+import { onRestart } from "../restart";
+import { engineSettingsHere, noBrowserHere } from "../engines/engine-settings";
+import { inCharge } from "./in-charge";
+import { getSettings, getRawDb, nowIso, rowToBrand, transaction } from "@prismgeo/db";
 import {
   ReverseRagParser,
   detectMentions,
@@ -107,6 +110,14 @@ export interface RunFailure {
 }
 
 /** Another batch is already crawling this brand (in this or another process). */
+/** See in-charge.ts: the standby (or the computer it stands in for) asks the questions at the moment. */
+export class NotInChargeError extends Error {
+  constructor() {
+    super("Audits run on the other PrismGEO at the moment (computer or standby), so nothing is asked twice. This one takes over again by itself.");
+    this.name = "NotInChargeError";
+  }
+}
+
 export class BatchRunningError extends Error {
   constructor(readonly runningBatchId: string) {
     super(`A crawl batch is already running for this client (${runningBatchId}). Wait for it to finish.`);
@@ -262,9 +273,15 @@ export function classifyFailure(engine: EngineName, promptId: string | null, err
 const activeBatches: Set<string> = ((globalThis as any).__prismActiveBatches ??= new Set<string>());
 /** Batches a person asked to stop (see requestStop). */
 const stopRequests: Set<string> = ((globalThis as any).__prismStopRequests ??= new Set<string>());
-const BOOT_ID: string = ((globalThis as any).__prismBootId ??= crypto.randomBytes(4).toString("hex"));
+let BOOT_ID: string = ((globalThis as any).__prismBootId ??= crypto.randomBytes(4).toString("hex"));
 /** Identifies the process running a batch: host, pid and a per-process boot id. */
-export const PROCESS_OWNER = `${os.hostname()}:${process.pid}:${BOOT_ID}`;
+export let PROCESS_OWNER = `${os.hostname()}:${process.pid}:${BOOT_ID}`;
+onRestart(() => {
+  activeBatches.clear();
+  stopRequests.clear();
+  BOOT_ID = (globalThis as any).__prismBootId = crypto.randomBytes(4).toString("hex");
+  PROCESS_OWNER = `${os.hostname()}:${process.pid}:${BOOT_ID}`;
+});
 
 /** How often a running batch proves it is alive, and how long silence means it died. */
 const HEARTBEAT_MS = 30_000;
@@ -324,8 +341,7 @@ export function recoverInterruptedBatches(): number {
  */
 function acquireBatch(batchId: string, brandId: string, fields: { sampleSize: number; totalRuns: number; currentEngine: string; errorsJson: string }): void {
   const sqlite = getRawDb();
-  sqlite.exec("BEGIN IMMEDIATE");
-  try {
+  transaction(sqlite, () => {
     closeStaleBatches();
     const other = sqlite
       .prepare("SELECT id FROM crawl_batches WHERE brand_id = ? AND status = 'running' AND id <> ? ORDER BY created_at DESC LIMIT 1")
@@ -348,11 +364,7 @@ function acquireBatch(batchId: string, brandId: string, fields: { sampleSize: nu
         )
         .run(batchId, brandId, fields.sampleSize, fields.totalRuns, fields.currentEngine, fields.errorsJson, PROCESS_OWNER, now, now);
     }
-    sqlite.exec("COMMIT");
-  } catch (err) {
-    sqlite.exec("ROLLBACK");
-    throw err;
-  }
+  });
 }
 
 /** Batch columns the orchestrator updates while it runs. */
@@ -451,6 +463,8 @@ export class CrawlerOrchestrator {
     const waitForPersonMs = Math.max(0, options.personWaitMs ?? (canShowWindow() ? personWaitMs() : 0));
     const requestedEngines: EngineName[] = options.engines || [...ENGINE_IDS];
 
+    if (!inCharge()) throw new NotInChargeError();
+
     // 1. Fetch brand and competitor configurations
     const sqlite = getRawDb();
     const brandRow = sqlite.prepare("SELECT * FROM brands WHERE id = ?").get(brandId) as Record<string, any> | undefined;
@@ -470,7 +484,7 @@ export class CrawlerOrchestrator {
         ? rawPrompts.slice(0, options.promptLimit)
         : rawPrompts;
 
-    const engineSettings = getSettings<{ mode?: EngineMode; keysFirst?: string[]; browserOnly?: string[]; providerLocation?: string; providerLanguage?: string; markets?: string; strictLocation?: boolean; searchPlace?: string }>("engine_settings", {});
+    const engineSettings = engineSettingsHere<{ mode?: EngineMode; keysFirst?: string[]; browserOnly?: string[]; providerLocation?: string; providerLanguage?: string; markets?: string; strictLocation?: boolean; searchPlace?: string }>();
     // The search location: every route asks from here, as a buyer in that market would
     const searchLocation = engineSettings.providerLocation?.trim() || "United States";
     // A language not spoken in the chosen country falls back to the country's main one
@@ -534,7 +548,7 @@ export class CrawlerOrchestrator {
           targetLabel: searchLocation,
           connection,
           // The mode only orders the routes (see viaApi); every engine but AI Mode has a browser route
-          hasBrowser: engine !== "google_ai_mode" && !resting.get(engine),
+          hasBrowser: engine !== "google_ai_mode" && !resting.get(engine) && !noBrowserHere(),
           // Google's browser route sends the location itself (uule); trusted once calibrated
           // Google's own location signal (uule, gl, hl), as location checkers such as valentin.app
           // use it: approximately in the market. Only "Only search from here" needs a passing calibration
@@ -572,6 +586,10 @@ export class CrawlerOrchestrator {
               ? "Google AI Mode is read through SerpApi, Apify or DataForSEO, which free browser mode does not use. Choose another mode in Settings → Engines & access."
               : "Google AI Mode needs a SerpApi key (free plan: 250 searches a month), an Apify token or the DataForSEO data provider (Settings → Engines & access).",
         });
+        return false;
+      }
+      if (noBrowserHere() && !plan.api) {
+        failures.push({ engine, promptId: null, kind: "unavailable", message: `${ENGINES[engine].label} needs a key or a data provider: this server has no browser (Settings → Engines & access).` });
         return false;
       }
       if (engine === "copilot" && plan.browser && !CopilotEngineCrawler.available) {
@@ -642,7 +660,7 @@ export class CrawlerOrchestrator {
       };
 
       try {
-        sharedBrowser = await chromium.launch({
+        if (!noBrowserHere()) sharedBrowser = await chromium.launch({
           headless: true,
           executablePath: getChromiumExecutablePath(),
           proxy: getProxyConfig(),
@@ -1228,13 +1246,14 @@ export class CrawlerOrchestrator {
       const canonical = ReverseRagParser.normalizeUrl(c.url).normalizedUrl;
       if (canonical && c.title && !engineTitles.has(canonical)) engineTitles.set(canonical, c.title);
     }
-    const citations = [];
+    type Passage = { text: string; score: number; selfContained: boolean; sentence: string; shingles: number };
+    const citations: Array<(typeof extracted)[number] & { id: string; title: string; passage: Passage | null }> = [];
     for (const cit of extracted) {
       const row = {
         ...cit,
         id: id("cit"),
         title: engineTitles.get(cit.url) || cit.anchorText || cit.domain,
-        passage: null as null | { text: string; score: number; selfContained: boolean; sentence: string; shingles: number },
+        passage: null as Passage | null,
       };
       // Reverse-RAG: brand pages and the top-2 sources, stored only with evidence of reuse
       if (cit.isBrandDomain || cit.rank <= 2) {
@@ -1283,8 +1302,7 @@ export class CrawlerOrchestrator {
 
     const sqlite = getRawDb();
     const createdAt = nowIso();
-    sqlite.exec("BEGIN IMMEDIATE");
-    try {
+    transaction(sqlite, () => {
       sqlite
         .prepare(
           `INSERT INTO prompt_runs (id, brand_id, batch_id, prompt_id, engine, run_index, response_text, sub_queries_json, execution_ms, capture_method, flags_json, created_at)
@@ -1331,10 +1349,6 @@ export class CrawlerOrchestrator {
           createdAt
         );
       }
-      sqlite.exec("COMMIT");
-    } catch (err) {
-      sqlite.exec("ROLLBACK");
-      throw err;
-    }
+    });
   }
 }

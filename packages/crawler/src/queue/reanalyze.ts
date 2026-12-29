@@ -1,4 +1,4 @@
-import { getRawDb, getSettings, nowIso, rowToBrand } from "@prismgeo/db";
+import { getRawDb, getSettings, nowIso, rowToBrand, transaction } from "@prismgeo/db";
 import { detectLocalisation, detectMentions, lookalikeDomains, prominenceScore, stanceOf } from "@prismgeo/core";
 import { localeFromSettings } from "./crawler-orchestrator";
 import crypto from "node:crypto";
@@ -49,8 +49,7 @@ export function reanalyzeBrand(brandId: string): ReanalyzeResult {
   const result: ReanalyzeResult = { runs: runs.length, mentionsBefore: 0, mentionsAfter: 0, runsChanged: 0 };
   const signature = (rows: Array<{ entity_name: string; sentiment: string }>) => rows.map((r) => `${r.entity_name}:${r.sentiment}`).sort().join("|");
 
-  sqlite.exec("BEGIN IMMEDIATE");
-  try {
+  transaction(sqlite, () => {
     const createdAt = nowIso();
     for (const run of runs) {
       const before = mentionsOf.all(run.id) as Array<{ entity_name: string; sentiment: string }>;
@@ -99,11 +98,7 @@ export function reanalyzeBrand(brandId: string): ReanalyzeResult {
       result.mentionsAfter += after.length;
       if (signature(before) !== signature(after)) result.runsChanged++;
     }
-    sqlite.exec("COMMIT");
-  } catch (err) {
-    sqlite.exec("ROLLBACK");
-    throw err;
-  }
+  });
   console.log(
     `[Reanalyze] ${brand.name}: ${result.runs} answers re-checked, ${result.runsChanged} changed, mentions ${result.mentionsBefore} -> ${result.mentionsAfter}`
   );

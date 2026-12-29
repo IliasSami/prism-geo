@@ -5,7 +5,7 @@ import { getRawDb, getSettings } from "@prismgeo/db";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
 import { Can } from "@/components/team/Access";
 import { requirePage } from "@/lib/team/page";
-import { activeAccountLabel, isProfileConnected, apiKeyFor, type ApiKeys } from "@prismgeo/crawler";
+import { engineSettingsHere, activeAccountLabel, isProfileConnected, apiKeyFor, type ApiKeys } from "@prismgeo/crawler";
 import EngineSessionsPanel from "@/components/EngineSessionsPanel";
 import { CopyButton } from "@/components/CopyButton";
 import { Badge, Card, CardHeader, Dot, Meter, Notice, PageHeader, buttonClass, engineLabel, formatWhen, plural, type Tone } from "@/components/ui";
@@ -76,7 +76,7 @@ export default async function EnginesPage() {
     }
   }
 
-  const engineSettings = getSettings<{ mode?: string } & Record<string, unknown>>("engine_settings", {});
+  const engineSettings = engineSettingsHere<{ mode?: string } & Record<string, unknown>>();
   const mode = engineSettings.mode === "byok" || engineSettings.mode === "stealth" ? engineSettings.mode : "hybrid";
   const keys = getSettings<ApiKeys>("byok_api_keys", {});
   const latest = getLatestAudit(brand?.id, "engines-page");

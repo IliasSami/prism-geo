@@ -154,6 +154,24 @@ let liveChildren = 0;
 /** Query processes still alive (a stopped query's process is gone within milliseconds). */
 export const liveQueryProcesses = () => liveChildren;
 
+function runHere(db: DatabaseSync, sql: string, maxRows: number): QueryResult {
+  try {
+    const started = Date.now();
+    const rows: Record<string, unknown>[] = [];
+    let truncated = false;
+    for (const row of db.prepare(sql).iterate()) {
+      if (rows.length >= maxRows) {
+        truncated = true;
+        break;
+      }
+      rows.push(row as Record<string, unknown>);
+    }
+    return { ok: true, rows, rowCount: rows.length, truncated, timedOut: false, elapsedMs: Date.now() - started };
+  } catch (err) {
+    return { ok: false, error: `SQL error: ${(err as Error).message}` };
+  }
+}
+
 /**
  * Runs a read-only query with the guards above. `db` is a read-only connection used only to
  * compile the query for the secrets check; the rows are produced in a child process.
@@ -172,6 +190,8 @@ export async function runGuardedQuery(
   } catch (err) {
     return { ok: false, error: `SQL error: ${(err as Error).message}` };
   }
+  // Cloudflare has no other processes, and stops a request itself after 30 s of computing
+  if ("__prismStorage" in globalThis) return runHere(db, capped, maxRows);
   if (liveChildren >= MAX_LIVE_CHILDREN) return { ok: false, error: "Earlier queries are still running. Try again shortly, with a LIMIT." };
 
   liveChildren++;

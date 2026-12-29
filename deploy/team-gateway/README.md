@@ -18,7 +18,7 @@ You need a Cloudflare account, `cloudflared` and `npx wrangler login`. **Do the 
 
 1. **Address and login.** `npx wrangler pages project create <your-project> --production-branch main`. In Zero Trust → Access → Applications add a self-hosted application for **both** `<your-project>.pages.dev` and `*.<your-project>.pages.dev` (the preview addresses), with an Allow policy: **Include** your team's e-mail addresses, and **Require** *Emails ending in* your company domain, so a private address can never be let in by mistake. One-time PIN works without any identity provider. Note the application's audience tag and your team domain.
 2. **Tunnel and service.** In Zero Trust → Networks create a tunnel and run it with `cloudflared` as a service on the computer. It must use QUIC (outgoing UDP 7844). In Workers → Workers VPC add an HTTP service on that tunnel: host `127.0.0.1`, port `3333`. Note the service id.
-3. **Connector.** Put the service id into `connector/wrangler.jsonc`, then `npx wrangler deploy` in `connector/`.
+3. **Connector.** Put the service id into `connector/wrangler.jsonc`, then `npx wrangler deploy` in `connector/`. With PrismGEO on Cloudflare (`deploy/cloudflare`), the variable `STANDBY_ADDRESS` is used when the computer does not answer, and `CLOUD_ADDRESS` always.
 4. **Pages.** Put your project's name into `pages/wrangler.jsonc`, then `npx wrangler pages deploy --branch main` in `pages/`. In the project's settings set requests to **fail closed**, so nothing is served without the login check once a daily limit is reached.
 5. **PrismGEO.** In `.env`, then restart:
 
