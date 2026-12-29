@@ -140,6 +140,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     what: "The client, the engines, the schedule and your data.",
     how: [
       { text: "Engines & access holds the search location, accounts and keys. Schedule & network holds the daily audit and the most it may spend." },
+      { text: "Slack tells you about problems, and your team the day's result, in the channels you choose." },
       { text: "Changes apply to the next audit, after you save." },
     ],
   },

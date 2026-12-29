@@ -67,6 +67,8 @@ export const API_RULES: Record<string, Rule> = {
   "GET /api/settings": { needs: "settings.manage" },
   "POST /api/settings": { needs: "settings.manage", log: "Changed settings" },
   "GET /api/settings/keys": { needs: "settings.manage" },
+  "GET /api/settings/slack": { needs: "settings.manage" },
+  "POST /api/settings/slack": { needs: "settings.manage", log: "Changed the Slack connection" },
   "POST /api/setup/wizard": { needs: "clients.manage", log: "Set up a client" },
   "POST /api/tasks": { needs: "collab", log: "Added a task" },
   "PATCH /api/tasks": { needs: "collab", log: "Changed a task" },

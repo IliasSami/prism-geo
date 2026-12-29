@@ -2,6 +2,7 @@ import fs from "node:fs";
 import { getDbPath } from "@prismgeo/db";
 import { notifyDesktop } from "./engines/notify";
 import { checkHealth, sendAlert } from "./health";
+import { postToSlack, slackSettings } from "./slack";
 
 /** `pnpm health [--backups=<folder>] [--notify]` (see health.ts). */
 async function main() {
@@ -24,6 +25,13 @@ async function main() {
   if (args.includes("--notify")) {
     notifyDesktop("PrismGEO needs attention", problems.join(" "));
     const webhook = process.env.PRISMGEO_ALERT_WEBHOOK;
+    // A running PrismGEO tells Slack by itself; one that is down cannot
+    const saved = slackSettings();
+    const down = problems.filter((p) => p.startsWith("The server "));
+    if (!webhook && saved.alerts && saved.problems !== false && down.length) {
+      const error = await postToSlack(saved.alerts.webhook, `PrismGEO needs attention:\n${down.map((p) => `• ${p}`).join("\n")}`);
+      if (error) console.log(`  ! Slack: ${error}`);
+    }
     if (webhook && !(await sendAlert(webhook, problems))) console.log("  ! The alert could not be sent (PRISMGEO_ALERT_WEBHOOK).");
   }
 }

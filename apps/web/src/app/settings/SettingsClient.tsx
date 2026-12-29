@@ -3,7 +3,7 @@
 import { Suspense, useCallback, useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Building2, Users, Cpu, CalendarClock, Plug, Database, Download, Plus, Check, ArrowRight, ShieldAlert } from "lucide-react";
+import { Building2, Users, Cpu, CalendarClock, Plug, Database, Download, MessageSquare, Plus, Check, ArrowRight, ShieldAlert } from "lucide-react";
 import ClaudeConnectorPanel from "@/components/ClaudeConnectorPanel";
 import CompetitorsPanel from "@/components/CompetitorsPanel";
 import { Badge, Button, Card, CardHeader, Field, LinkButton, Notice, PageHeader, buttonClass, cn, inputClass, textareaClass } from "@/components/ui";
@@ -16,19 +16,21 @@ import { LogViewer } from "@/components/settings/LogViewer";
 import { CaptureExtensionPanel } from "@/components/settings/CaptureExtensionPanel";
 import { SearchLocationStatus } from "@/components/settings/SearchLocationStatus";
 import { PlacePicker } from "@/components/settings/PlacePicker";
+import { SlackPanel } from "@/components/settings/SlackPanel";
 import { AutopilotCard } from "@/components/settings/AutopilotCard";
 import { ENGINES, ENGINE_IDS, SEARCH_COUNTRIES, searchCountry } from "@prismgeo/core";
 import { cleanedHint, domainError } from "@/components/domain";
 import { LIMITS } from "@/app/api/_lib/limits";
 import { notRunning, OfflineError, request } from "@/components/request";
 
-type TabId = "client" | "competitors" | "engines" | "schedule" | "claude" | "data";
+type TabId = "client" | "competitors" | "engines" | "schedule" | "slack" | "claude" | "data";
 
 const TABS: TabItem<TabId>[] = [
   { id: "client", label: "Client", icon: <Building2 className="h-4 w-4" aria-hidden /> },
   { id: "competitors", label: "Competitors", icon: <Users className="h-4 w-4" aria-hidden /> },
   { id: "engines", label: "Engines & access", icon: <Cpu className="h-4 w-4" aria-hidden /> },
   { id: "schedule", label: "Schedule & network", icon: <CalendarClock className="h-4 w-4" aria-hidden /> },
+  { id: "slack", label: "Slack", icon: <MessageSquare className="h-4 w-4" aria-hidden /> },
   { id: "claude", label: "Claude connector", icon: <Plug className="h-4 w-4" aria-hidden /> },
   { id: "data", label: "Data", icon: <Database className="h-4 w-4" aria-hidden /> },
 ];
@@ -1091,6 +1093,10 @@ function Settings({ hasTeamData }: { hasTeamData: boolean }) {
                 </Notice>
               </div>
             </Card>
+          </TabPanel>
+
+          <TabPanel id="slack" active={tab}>
+            <SlackPanel />
           </TabPanel>
 
           <TabPanel id="claude" active={tab}>
