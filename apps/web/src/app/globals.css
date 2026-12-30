@@ -11,6 +11,13 @@
   --pg-muted: 113 113 122;
   --pg-border: 228 228 231;
   --pg-accent: 90 55 238;
+  /* Height of the tab bar at the bottom of a phone; what floats there stays above it */
+  --tab-bar: 0px;
+}
+@media (max-width: 767px) {
+  :root {
+    --tab-bar: calc(3.5rem + env(safe-area-inset-bottom));
+  }
 }
 
 @layer base {
@@ -19,6 +26,9 @@
   }
   body {
     @apply bg-zinc-50 text-zinc-900 font-sans text-base antialiased;
+    /* A phone held sideways: keep clear of the camera and the rounded corners */
+    padding-left: env(safe-area-inset-left);
+    padding-right: env(safe-area-inset-right);
   }
   :focus-visible {
     @apply outline-none ring-2 ring-accent-500 ring-offset-2 ring-offset-white;
@@ -42,6 +52,19 @@
     .tap-target {
       min-height: 44px;
       min-width: 44px;
+    }
+  }
+
+  /* Shown only in the browser, or only in the installed app */
+  .app-only {
+    display: none !important;
+  }
+  @media (display-mode: standalone) {
+    .app-only {
+      display: inline-flex !important;
+    }
+    .browser-only {
+      display: none !important;
     }
   }
 
@@ -93,5 +116,14 @@
   }
   button:not(.sr-only):not([class*="sr-only"]) {
     min-width: 44px;
+  }
+}
+
+/* An iPhone zooms into any field with text under 16px and stays zoomed */
+@media (pointer: coarse) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea {
+    font-size: 16px !important;
   }
 }

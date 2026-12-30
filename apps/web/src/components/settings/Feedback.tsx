@@ -18,7 +18,7 @@ export function Toast({ toast, onClose }: { toast: ToastState | null; onClose: (
   }, [toast, onClose]);
 
   return (
-    <div aria-live={toast?.type === "error" ? "assertive" : "polite"} role="status" className="pointer-events-none fixed bottom-6 right-6 z-50">
+    <div aria-live={toast?.type === "error" ? "assertive" : "polite"} role="status" className="pointer-events-none fixed bottom-[calc(1.5rem+var(--tab-bar))] right-6 z-50">
       {toast && (
         <div
           className={cn(
@@ -59,7 +59,7 @@ export function SaveBar({
   if (!visible) return null;
   const blocked = problems.length > 0;
   return (
-    <div className="sticky bottom-4 z-30 animate-fade-up">
+    <div className="sticky bottom-[calc(1rem+var(--tab-bar))] z-30 animate-fade-up">
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-zinc-200 bg-white/95 px-4 py-3 shadow-pop backdrop-blur">
         <p className="min-w-0 text-base text-zinc-700" id="save-bar-status" aria-live="polite">
           <span className={cn("mr-2 inline-block h-2 w-2 rounded-full align-middle", blocked ? "bg-red-500" : "bg-amber-500")} aria-hidden />

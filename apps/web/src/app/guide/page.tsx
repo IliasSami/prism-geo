@@ -11,6 +11,7 @@ import { ClaudeSteps } from "@/components/ClaudeSteps";
 import { Card, CardHeader, LinkButton, PageHeader } from "@/components/ui";
 import { FirstSteps } from "@/components/guide/FirstSteps";
 import { GuideLines } from "@/components/guide/GuideLines";
+import { AppCard } from "@/components/guide/AppCard";
 import { SetupSteps } from "@/components/guide/SetupSteps";
 
 export const dynamic = "force-dynamic";
@@ -43,7 +44,7 @@ export default async function GuidePage() {
       )}
 
       <Card className="overflow-hidden">
-        <CardHeader title="The pages" description="The same help is behind the ? at the top of each page on a computer." />
+        <CardHeader title="The pages" description="On a computer, the same help is behind the ? at the top of each page." />
         <ul className="divide-y divide-zinc-100">
           {pages.map((p) => (
             <li key={p.href} className="grid gap-x-8 gap-y-2 px-5 py-4 md:grid-cols-[14rem_1fr]">
@@ -58,6 +59,8 @@ export default async function GuidePage() {
           ))}
         </ul>
       </Card>
+
+      <AppCard mayManage={can(actor, "settings.manage")} />
 
       {claude && (
         <Card>

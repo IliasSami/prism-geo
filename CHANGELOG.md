@@ -2,6 +2,15 @@
 
 All notable changes to PrismGEO are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
+## 1.1.0 (2026-12-31)
+
+### Added
+- **PrismGEO as an app on phones and computers.** Install it from the menu: its own icon and window, a page of its own without a connection, and no results saved on the device. The Guide shows a code to open it on your phone. The README has two free ways to get the secure address a phone needs.
+- **Main pages in a bar at the bottom of a phone's screen**, chosen for the person's role, with the menu next to them.
+
+### Fixed
+- An iPhone zoomed into every field that was tapped and stayed zoomed.
+
 ## 1.0.0 (2026-12-31)
 
 The first stable release. Upgrading from a beta: get the new version and start PrismGEO; your data is kept and updated by itself. Make a backup first (Settings, Data).

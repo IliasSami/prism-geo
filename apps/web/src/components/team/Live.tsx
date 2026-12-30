@@ -72,7 +72,7 @@ export function LiveProvider({ brandId, enabled, children }: { brandId?: string;
     <LiveContext.Provider value={counts}>
       {children}
       {lost && (
-        <div role="status" className="fixed bottom-4 left-1/2 z-[120] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-pop">
+        <div role="status" className="fixed bottom-[calc(1rem+var(--tab-bar))] left-1/2 z-[120] flex w-[calc(100%-2rem)] max-w-md -translate-x-1/2 items-center gap-3 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900 shadow-pop">
           <WifiOff className="h-4 w-4 shrink-0" aria-hidden />
           <span className="flex-1">{lost}</span>
           <Button size="sm" onClick={() => window.location.reload()}>

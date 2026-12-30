@@ -179,6 +179,17 @@ Some blocks are steps only a person can take: a "verify you are human" check (Cl
 
 Without a signed-in account, a completed check is kept in a separate logged-out "visitor" profile that later logged-out runs reuse (a fresh browser per question would forget it). On a server without a screen (Docker, headless Linux) the request is still shown, but nothing waits for it; use a key or provider route there.
 
+## On your phone
+
+PrismGEO installs as an app on iPhone, iPad, Android, Windows, macOS and ChromeOS: its own icon and window, the main pages in a bar at the bottom, and no app store. The phone shows the PrismGEO that runs on your computer (or on Cloudflare); audits never run on the phone, and no results are saved there. Without a connection it says so and opens again by itself.
+
+A phone needs a secure address (https). Two free ways:
+
+- **For yourself:** [Tailscale](https://tailscale.com/kb/1312/serve) on the computer and the phone, both signed in to your account. Run `tailscale serve --bg 3333` on the computer, put the https address it shows into `.env` as `PRISMGEO_URL`, and restart PrismGEO. Only devices in your Tailscale network can open it, and each of them has full access.
+- **For a team, or without an app for the network:** the [team address](deploy/team-gateway/README.md), where everyone signs in with their own e-mail and sees what their role allows.
+
+Then open **Guide → Use it as an app** on the computer and scan the code with the phone. On the phone, choose **Menu → Install the app**: Android installs with one button, an iPhone shows the three steps.
+
 ## Docker
 
 ```bash
