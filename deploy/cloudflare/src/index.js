@@ -14,6 +14,9 @@ const WATCH_MS = 15 * 60_000;
 const BUSY_MS = 15_000;
 const DATA_PATH = "/__data/";
 
+/** What makes PrismGEO installable as an app. Nothing private is in these files. */
+const APP_FILES = new Set(["/manifest.webmanifest", "/sw.js", "/offline.html", "/icon-192.png", "/icon-512.png", "/icon-maskable-512.png"]);
+
 const directFetch = globalThis.fetch;
 
 /**
@@ -30,7 +33,7 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     const local = url.hostname === "localhost"; // `wrangler dev`; Cloudflare never routes this name
-    if (url.pathname.startsWith("/_next/static/")) return env.ASSETS.fetch(request);
+    if (url.pathname.startsWith("/_next/static/") || APP_FILES.has(url.pathname)) return env.ASSETS.fetch(request);
     if (url.pathname.startsWith(DATA_PATH)) {
       if (!(await sameKey(request.headers.get("authorization"), env.DATA_KEY))) return refuse(404, "Not found");
     } else if (!local && !request.headers.get("cf-access-jwt-assertion") && !(url.pathname === "/api/mcp" && request.headers.get("authorization"))) {

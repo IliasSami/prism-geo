@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <meta name="theme-color" content="#FAFAFA">
+    <title>No connection · PrismGEO</title>
+    <style>
+      body { margin: 0; min-height: 100vh; min-height: 100dvh; display: grid; place-items: center; background: #fafafa; color: #18181b; font: 16px/1.5 ui-sans-serif, -apple-system, "Segoe UI", Roboto, sans-serif; }
+      main { max-width: 22rem; padding: 1.5rem; text-align: center; }
+      svg { width: 56px; height: 56px; }
+      h1 { margin: 1rem 0 .5rem; font-size: 1.25rem; }
+      p { margin: 0 0 1.5rem; color: #52525b; }
+      button { min-height: 48px; padding: 0 1.5rem; border: 0; border-radius: 10px; background: #18181b; color: #fff; font: inherit; font-weight: 600; cursor: pointer; }
+      button:focus-visible { outline: 3px solid #6c4ff7; outline-offset: 3px; }
+    </style>
+  </head>
+  <body>
+    <main>
+      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="7" fill="#5A37EE"/><path d="M6 24 13.5 8.5V24z" fill="#fff" stroke="#fff" stroke-width="1.5" stroke-linejoin="round"/><g stroke="#fff" stroke-width="3" stroke-linecap="round"><path d="m17 12.6 8.6-3.7"/><path d="M17 16.8h6.6" opacity=".78"/><path d="m17 21 4 1.75" opacity=".55"/></g></svg>
+      <h1>PrismGEO cannot be reached</h1>
+      <p>Check your internet connection. This page opens again by itself as soon as it can.</p>
+      <button type="button" onclick="location.reload()">Try again</button>
+    </main>
+    <script>
+      // Any answer means PrismGEO can be reached again; signing in, if needed, happens on the page itself
+      const look = () => {
+        if (document.visibilityState === "visible") fetch("/api/health", { cache: "no-store", redirect: "manual" }).then(() => location.reload(), () => {});
+      };
+      addEventListener("online", look);
+      addEventListener("visibilitychange", look);
+      setInterval(look, 5000);
+    </script>
+  </body>
+</html>

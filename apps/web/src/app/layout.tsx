@@ -15,6 +15,7 @@ import { can, permissionsOf } from "@/lib/team/actor";
 import { pageActor } from "@/lib/team/page";
 import { accessConfig } from "@/lib/team/access";
 import { LiveProvider } from "@/components/team/Live";
+import { AppHead, AppStart } from "@/components/InstallApp";
 
 export const dynamic = "force-dynamic";
 
@@ -38,7 +39,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-export const viewport: Viewport = { width: "device-width", initialScale: 1, themeColor: "#FAFAFA" };
+export const viewport: Viewport = { width: "device-width", initialScale: 1, viewportFit: "cover", themeColor: "#FAFAFA" };
 
 const DOT: Record<string, string> = { success: "bg-emerald-500", warning: "bg-amber-500", danger: "bg-red-500", neutral: "bg-zinc-400" };
 
@@ -48,6 +49,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     // Nobody allowed is signed in: no menu, no client name. Each page refuses by itself too.
     return (
       <html lang="en">
+        <head>
+          <AppHead />
+        </head>
         <body className="min-h-screen">
           <main id="main" className="mx-auto w-full max-w-2xl px-4 py-16">
             {children}
@@ -82,7 +86,11 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 
   return (
     <html lang="en">
+      <head>
+        <AppHead />
+      </head>
       <body className="min-h-screen md:flex">
+        <AppStart />
         <a href="#main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[200] focus:rounded-lg focus:bg-white focus:px-3 focus:py-2 focus:shadow-pop">
           Skip to content
         </a>
@@ -146,7 +154,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
               </div>
             </header>
 
-            <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 py-6 md:px-8 md:py-8">
+            <main id="main" className="mx-auto w-full max-w-6xl flex-1 px-4 pb-[calc(1.5rem+var(--tab-bar))] pt-6 md:px-8 md:py-8">
               {children}
             </main>
           </div>

@@ -3,13 +3,14 @@
 import { useState, useEffect, useRef } from "react";
 import Link, { useLinkStatus } from "next/link";
 import { usePathname } from "next/navigation";
-import { LayoutDashboard, Users, Target, Link2, MessageSquareText, ListChecks, Cpu, Settings, Menu, X, BookOpen, ChevronDown, UserCog, Sun, Inbox, ListTodo, FileText, LogOut } from "lucide-react";
+import { LayoutDashboard, Users, Target, Link2, MessageSquareText, ListChecks, Cpu, Settings, Menu, X, BookOpen, ChevronDown, UserCog, Sun, Inbox, ListTodo, FileText, LogOut, RotateCw, Smartphone } from "lucide-react";
 import type { Permission } from "@prismgeo/core";
 import { ROLES } from "@prismgeo/core";
 import { useViewer } from "./team/Access";
 import { useLiveCounts } from "./team/Live";
 import { BrandSwitcher } from "./BrandSwitcher";
 import { LogoMark } from "./brand/Logo";
+import { tabsFor } from "@/lib/app";
 
 /**
  * Shared work, five decision pages, and setup. Labels are the page titles. Old URLs (/sov, /competitors,
@@ -123,6 +124,52 @@ function NavLinks({ pathname, onNavigate, hasClient }: { pathname: string; onNav
   );
 }
 
+const PAGES = new Map(navigationGroups.flatMap((g) => g.items.map((i) => [i.href, i] as const)));
+
+/** The bottom of a phone's screen, where a thumb reaches: the pages used most, and the menu. */
+function TabBar({ pathname, menuOpen, onMenu }: { pathname: string; menuOpen: boolean; onMenu: (e: React.MouseEvent<HTMLElement>) => void }) {
+  const viewer = useViewer();
+  const live = useLiveCounts();
+  const tabs = tabsFor(viewer?.permissions ?? [], Boolean(viewer?.team)).flatMap((href) => PAGES.get(href) ?? []);
+  const look = "relative flex h-14 w-full min-w-0 flex-col items-center justify-center gap-0.5 rounded-lg text-xs transition-colors";
+  return (
+    <nav aria-label="Main pages" className="fixed inset-x-0 bottom-0 z-40 border-t border-zinc-200 bg-white/95 pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] pr-[env(safe-area-inset-right)] backdrop-blur md:hidden">
+      <ul className="mx-auto flex max-w-lg px-1">
+        {tabs.map((t) => {
+          const active = t.href === "/" ? pathname === "/" : pathname.startsWith(t.href);
+          return (
+            <li key={t.href} className="min-w-0 flex-1">
+              <Link href={t.href} aria-current={active ? "page" : undefined} className={`${look} ${active ? "font-semibold text-accent-700" : "text-zinc-600"}`}>
+                <t.icon className="h-5 w-5" aria-hidden />
+                <span className="max-w-full truncate">{t.label}</span>
+                {t.href === "/tasks" && live.tasks > 0 && (
+                  <span className="absolute left-1/2 top-1 ml-1.5 min-w-4 rounded-full bg-accent-600 px-1 text-center text-xs font-medium leading-4 text-white tabular">
+                    {live.tasks}
+                    <span className="sr-only"> assigned to you</span>
+                  </span>
+                )}
+                <PendingBar />
+              </Link>
+            </li>
+          );
+        })}
+        <li className="min-w-0 flex-1">
+          <button type="button" onClick={onMenu} aria-haspopup="dialog" aria-expanded={menuOpen} className={`${look} text-zinc-600`}>
+            <Menu className="h-5 w-5" aria-hidden />
+            <span>Menu</span>
+            {live.decisions > 0 && (
+              <span className="absolute left-1/2 top-1 ml-1.5 min-w-4 rounded-full bg-accent-600 px-1 text-center text-xs font-medium leading-4 text-white tabular">
+                {live.decisions}
+                <span className="sr-only"> waiting for your decision</span>
+              </span>
+            )}
+          </button>
+        </li>
+      </ul>
+    </nav>
+  );
+}
+
 /** The team starts at Today; someone working alone starts at the results. */
 const useHome = () => {
   const viewer = useViewer();
@@ -226,9 +273,10 @@ export function Navigation({
   return (
     <>
       {/* Mobile top bar: menu, the client being viewed, and Run */}
-      <div className="sticky top-0 z-40 flex h-14 items-center justify-between gap-2 border-b border-zinc-200 bg-white/95 px-2 backdrop-blur md:hidden">
+      <div className="sticky top-0 z-40 flex min-h-14 items-center justify-between gap-2 border-b border-zinc-200 bg-white/95 px-2 pt-[env(safe-area-inset-top)] backdrop-blur md:hidden">
         <div className="flex min-w-0 items-center gap-1">
-          <button
+          {/* With a client the menu is in the tab bar */}
+          {!brandId && <button
             type="button"
             onClick={openMenu}
             className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-zinc-600 hover:bg-zinc-100"
@@ -236,7 +284,7 @@ export function Navigation({
             aria-expanded={mobileOpen}
           >
             <Menu className="h-5 w-5" aria-hidden />
-          </button>
+          </button>}
           <Link href={home} className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-lg text-zinc-900" aria-label="PrismGEO home">
             <LogoMark className="h-6 w-6" />
           </Link>
@@ -262,10 +310,12 @@ export function Navigation({
         {mobileActions}
       </div>
 
+      {brandId && <TabBar pathname={pathname} menuOpen={mobileOpen} onMenu={openMenu} />}
+
       {mobileOpen && (
         <div className="fixed inset-0 z-50 md:hidden" role="dialog" aria-modal="true" aria-label="Menu">
           <div className="absolute inset-0 bg-zinc-900/30 backdrop-blur-[2px] animate-fade-in" onClick={() => setMobileOpen(false)} aria-hidden="true" />
-          <div ref={panelRef} className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col gap-4 overflow-y-auto bg-zinc-50 p-3 shadow-pop animate-drawer-in">
+          <div ref={panelRef} className="absolute inset-y-0 left-0 flex w-72 max-w-[85vw] flex-col gap-4 overflow-y-auto bg-zinc-50 p-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] pl-[max(0.75rem,env(safe-area-inset-left))] pt-[max(0.75rem,env(safe-area-inset-top))] shadow-pop animate-drawer-in">
             <div className="flex items-center justify-between">
               <Logo />
               <button
@@ -279,9 +329,16 @@ export function Navigation({
               </button>
             </div>
             <BrandSwitcher currentBrandId={brandId} currentBrandName={brandName} currentBrandDomain={brandDomain} onNavigate={() => setMobileOpen(false)} />
+            <Link href="/guide#app" onClick={() => setMobileOpen(false)} className="browser-only flex h-11 items-center gap-2.5 rounded-lg border border-zinc-300 bg-white px-2.5 font-medium text-zinc-800">
+              <Smartphone className="h-4 w-4 text-accent-600" aria-hidden /> Install the app
+            </Link>
             <nav className="flex-1" aria-label="Main">
               <NavLinks hasClient={Boolean(brandId)} pathname={pathname} onNavigate={() => setMobileOpen(false)} />
             </nav>
+            {/* An installed app has no reload button of its own */}
+            <button type="button" onClick={() => window.location.reload()} className="app-only h-11 items-center gap-2.5 rounded-lg px-2.5 font-medium text-zinc-600 hover:bg-zinc-200/50">
+              <RotateCw className="h-4 w-4" aria-hidden /> Reload
+            </button>
             {footer}
           </div>
         </div>

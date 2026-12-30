@@ -1,6 +1,6 @@
 {
   "name": "@prismgeo/web",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "private": true,
   "scripts": {
     "dev": "next dev -H ${PRISMGEO_HOST:-127.0.0.1} -p ${PRISMGEO_PORT:-3333}",
@@ -20,6 +20,7 @@
     "playwright": "^1.65.1",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "uqr": "^0.1.3",
     "zod": "^4.6.7"
   },
   "devDependencies": {
