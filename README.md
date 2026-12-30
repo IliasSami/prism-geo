@@ -36,7 +36,7 @@ PrismGEO is in public beta. This is what has been tested, and what has not:
 | **Sources** | Every page the engines cited, grouped by page or site, and the passages answers reused (only stored when the answer shares phrases with the page). |
 | **Answers** | The full text each engine returned, with its sources and the web searches it ran (when exposed). |
 | **The bell** (header) | What needs you right now: a human check or sign-in an engine is waiting for, with the questions held on it. Complete it yourself in the window that opens on the PrismGEO computer, and the audit carries on. |
-| **Prompts / Engines / Settings** | Manage tracked questions; engine health and question coverage per engine; client profile, competitors, API keys, schedule and the Claude connector. |
+| **Prompts / Engines / Settings** | Manage tracked questions; engine health and question coverage per engine; client profile, competitors, API keys, schedule, Slack and the Claude connector. |
 
 **Accuracy rule:** only answers an engine actually returned are stored. Blocks, rate limits, empty pages and "no AI Overview" are recorded as failures with a reason (and a screenshot in `data/crawl-debug/`), never filled in.
 
@@ -204,7 +204,7 @@ pnpm crawl --engines=chatgpt,gemini --samples=3 --brand=<id or slug>
 
 Everything PrismGEO knows is in `data/`: the database `prismgeo.db`, plus `browser-profiles/` (signed-in sessions), `logs/`, `backups/` and `crawl-debug/`.
 
-**Backup.** Settings → Data → **Download .db** (or `GET /api/backup`) streams a consistent snapshot of the whole database, for every client. The file contains your **API keys, the proxy password and the Claude connector token** in plain text: store it like a password. From a shell, with the server running or not: `sqlite3 data/prismgeo.db ".backup 'prismgeo-backup.db'"`.
+**Backup.** Settings → Data → **Download .db** (or `GET /api/backup`) streams a consistent snapshot of the whole database, for every client. The file contains your **API keys, the proxy password, the Slack addresses and the Claude connector token** in plain text: store it like a password. From a shell, with the server running or not: `sqlite3 data/prismgeo.db ".backup 'prismgeo-backup.db'"`.
 
 **Restore.**
 1. Stop PrismGEO (`Ctrl+C`, or `docker compose stop`).
@@ -223,8 +223,8 @@ PrismGEO is self-hosted and starts as a single-user tool **without a login**: an
 - **Host allowlist.** The server answers only to `localhost`, `127.0.0.1`, `[::1]`, the host in `PRISMGEO_URL` and the names in `PRISMGEO_ALLOWED_HOSTS`; any other `Host` or `X-Forwarded-Host` gets `421`. This stops DNS-rebinding attacks from web pages you visit. `0.0.0.0` is never accepted as a host name.
 - **Same-origin JSON writes.** API calls that change data must be `application/json` from the dashboard's own origin; other pages cannot submit forms to it.
 - **Expose it only behind authentication.** To reach PrismGEO from other machines, set `PRISMGEO_HOST=0.0.0.0` (or publish the Docker port) **and** put a reverse proxy with authentication in front (basic auth, OAuth proxy, Tailscale, Cloudflare Access...), then add its host name to `PRISMGEO_ALLOWED_HOSTS`.
-- **The MCP endpoint** (`/api/mcp`) is the exception: without team login it is protected by its own random token so a tunnel can reach it. Anyone with the token can read your data and start crawls; if it leaks, rotate it with `sqlite3 data/prismgeo.db "DELETE FROM system_settings WHERE key = 'mcp_connector_token'"` (a new one is created on next use). Prefer the `Authorization: Bearer` header; a token in the URL (`?token=`, needed for claude.ai) ends up in proxy and tunnel logs.
-- **Secrets at rest.** API keys, the proxy password and the connector token are stored unencrypted in `data/prismgeo.db`, and signed-in sessions in `data/browser-profiles/`. Keep `data/` private (it is git-ignored and excluded from Docker builds) and treat backups as secrets.
+- **The MCP endpoint** (`/api/mcp`) is the exception: without team login it is protected by its own random token so a tunnel can reach it. Anyone with the token can read your data and start crawls; if it leaks, rotate it with `sqlite3 data/prismgeo.db "DELETE FROM system_settings WHERE key = 'mcp_connector_token'"` (a new one is created on next use). Prefer the `Authorization: Bearer` header; a token in the URL (`?token=`, still accepted for older connectors) ends up in proxy and tunnel logs.
+- **Secrets at rest.** API keys, the proxy password, the Slack addresses and the connector token are stored unencrypted in `data/prismgeo.db`, and signed-in sessions in `data/browser-profiles/`. Keep `data/` private (it is git-ignored and excluded from Docker builds) and treat backups as secrets.
 
 ### Team login
 
@@ -271,12 +271,15 @@ CI runs these on Node 22.13.0 and 24, plus `pnpm audit --prod --audit-level=high
 
 PrismGEO ships an MCP server so Claude (Desktop, Code, or claude.ai) can read your data and run actions: overview, visibility report, answers, crawl status, start a crawl, add prompts and competitors, and guarded read-only SQL (one statement, at most 500 rows, stopped after a few seconds, never the settings table). Starting an audit of more than 50 runs needs an explicit confirmation, and answer text is returned as untrusted content.
 
-`pnpm bootstrap` prints the exact commands for your machine, and Settings → **Claude connector** shows ready-to-paste config for:
+**With a team address** (see [Share it with a team](deploy/team-gateway/README.md)), everyone connects their own Claude to `https://<your-address>/api/mcp` as a custom connector, on claude.ai and in the Claude apps. They sign in as on the website, and Claude gets the tools of their role: only admins can start audits or change what is tracked. The login must accept Claude: [Let Claude sign in](deploy/team-gateway/README.md#let-claude-sign-in).
 
-- **Claude Desktop** (local stdio server; recommended): `{"mcpServers": {"prismgeo": {"command": "pnpm", "args": ["--silent", "--dir", "/path/to/prism-geo", "mcp"]}}}` (`--silent` keeps pnpm's own output off the protocol)
+**On the computer PrismGEO runs on**, `pnpm bootstrap` prints the exact commands, and Settings → **Claude connector** shows ready-to-paste config:
+
+- **Claude Desktop** (local stdio server): `{"mcpServers": {"prismgeo": {"command": "pnpm", "args": ["--silent", "--dir", "/path/to/prism-geo", "mcp"]}}}` (`--silent` keeps pnpm's own output off the protocol)
 - **Claude Code, local**: `claude mcp add prismgeo -- pnpm --silent --dir /path/to/prism-geo mcp`
 - **Claude Code, over HTTP** (while the dashboard runs): `claude mcp add --transport http prismgeo http://localhost:3333/api/mcp --header "Authorization: Bearer <token>"`
-- **claude.ai**: needs an HTTPS tunnel to your machine; the token is part of the URL
+
+**claude.ai without a team address** needs an HTTPS tunnel to your machine. Add `https://<tunnel>/api/mcp` as a custom connector and send the token as the `Authorization` request header.
 
 ## Configuration
 

@@ -145,15 +145,18 @@ function draftProblems(d: Snapshot, brandEdited: boolean): string[] {
 
 const LEAVE_MESSAGE = "You have unsaved changes in Settings. Leave without saving them?";
 
-export default function SettingsPage({ hasTeamData = false }: { hasTeamData?: boolean }) {
+/** Where the data of this PrismGEO is: one computer, a computer with a standby on Cloudflare, or Cloudflare itself. */
+type Place = "computer" | "with-standby" | "cloud";
+
+export default function SettingsPage({ hasTeamData = false, place = "computer" }: { hasTeamData?: boolean; place?: Place }) {
   return (
     <Suspense fallback={null}>
-      <Settings hasTeamData={hasTeamData} />
+      <Settings hasTeamData={hasTeamData} place={place} />
     </Suspense>
   );
 }
 
-function Settings({ hasTeamData }: { hasTeamData: boolean }) {
+function Settings({ hasTeamData, place }: { hasTeamData: boolean; place: Place }) {
   const searchParams = useSearchParams();
   const router = useRouter();
   const pathname = usePathname();
@@ -802,7 +805,7 @@ function Settings({ hasTeamData }: { hasTeamData: boolean }) {
             <Card>
               <CardHeader
                 title="Your API keys"
-                description="Optional. Add a key if the browser keeps getting blocked: answers then come from the engine's official API, which can differ slightly from the app your buyers use. Stored unencrypted in the local database on the PrismGEO computer; never sent anywhere except the engine's own API."
+                description={`Optional. Add a key if the browser keeps getting blocked: answers then come from the engine's official API, which can differ slightly from the app your buyers use. Stored unencrypted in PrismGEO's database${place === "computer" ? " on the PrismGEO computer" : place === "cloud" ? " on Cloudflare" : " on the PrismGEO computer and in its standby on Cloudflare"}, and used only with the service each key belongs to.`}
               />
               <div className="grid grid-cols-1 gap-5 p-5 md:grid-cols-2">
                 <ApiKeyField
@@ -935,7 +938,7 @@ function Settings({ hasTeamData }: { hasTeamData: boolean }) {
             <Card>
               <CardHeader
                 title="Rolling daily audit"
-                description="Recommended and free. Each day, re-asks the questions measured longest ago instead of everything at once, so engines see a small, human-paced number of queries. Runs while PrismGEO is running."
+                description={`Recommended and free. Each day, re-asks the questions measured longest ago instead of everything at once, so engines see a small, human-paced number of queries. ${place === "with-standby" ? "Runs on the PrismGEO computer; the standby on Cloudflare takes over after 6 hours without it, asking through your keys." : place === "cloud" ? "Runs on Cloudflare, through your keys." : "Runs while PrismGEO is running."}`}
                 actions={
                   <label className="inline-flex min-h-9 cursor-pointer items-center gap-2 text-sm font-medium text-zinc-700">
                     <input
@@ -1105,12 +1108,18 @@ function Settings({ hasTeamData }: { hasTeamData: boolean }) {
 
           <TabPanel id="data" active={tab}>
             <Card>
-              <CardHeader title="Storage" description="Everything lives in one SQLite file on the PrismGEO computer. Treat it as a secret: it holds your API keys." />
+              <CardHeader title="Storage" description={place === "cloud" ? "Results, settings and API keys are in a database in your Cloudflare account." : `Results and settings are in one SQLite file on the PrismGEO computer${hasTeamData ? "; people, tasks and comments are in team.db next to it" : ""}. Treat it as a secret: it holds your API keys.`} />
               <dl className="grid grid-cols-1 gap-3 p-5 sm:grid-cols-[160px_1fr]">
                 <dt className="text-sm font-medium text-zinc-500">Database file</dt>
                 <dd className="break-all font-mono text-sm text-zinc-900">{dbPath || "Unknown"}</dd>
                 <dt className="text-sm font-medium text-zinc-500">Engine</dt>
-                <dd className="text-sm text-zinc-900">SQLite (WAL), no cloud service</dd>
+                <dd className="text-sm text-zinc-900">{place === "cloud" ? "SQLite in a Cloudflare Durable Object" : place === "with-standby" ? "SQLite (WAL)" : "SQLite (WAL), no cloud service"}</dd>
+                {place === "with-standby" && (
+                  <>
+                    <dt className="text-sm font-medium text-zinc-500">Standby</dt>
+                    <dd className="text-sm text-zinc-900">A copy of all this, API keys included, is kept in your Cloudflare account. It answers when this computer does not, and asks the daily questions after 6 hours of silence.</dd>
+                  </>
+                )}
               </dl>
             </Card>
 
@@ -1145,7 +1154,7 @@ function Settings({ hasTeamData }: { hasTeamData: boolean }) {
                 >
                   <span>
                     <span className="block font-semibold text-zinc-900">Database backup</span>
-                    <span className="mt-1 block text-sm text-zinc-500">The whole database, all clients, including API keys and the connector token.</span>
+                    <span className="mt-1 block text-sm text-zinc-500">All clients, including API keys, Slack addresses and the Claude connector token. People and tasks are a separate file.</span>
                   </span>
                   <span className="inline-flex items-center gap-1.5 text-sm font-medium text-accent-700">
                     <Download className="h-4 w-4" aria-hidden />
@@ -1164,7 +1173,7 @@ function Settings({ hasTeamData }: { hasTeamData: boolean }) {
                     }
                   >
                     <p>
-                      The backup contains every client&apos;s data, your saved API keys and the Claude connector token, unencrypted. Keep it somewhere private and
+                      The backup contains every client&apos;s data, your saved API keys, the Slack addresses and the Claude connector token, unencrypted. Keep it somewhere private and
                       don&apos;t share it.
                     </p>
                     <div className="mt-3 flex flex-wrap gap-2">

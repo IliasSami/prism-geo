@@ -32,7 +32,7 @@ Per day, over the whole Cloudflare account: 100,000 requests, 5 million rows rea
    pnpm exec wrangler secret put DATA_KEY --config ../../deploy/cloudflare/wrangler.private.jsonc   # 32 random characters or more
    ```
 
-3. Sign-in: every page needs a valid Cloudflare Access pass, which the app checks itself. Point the team address (`deploy/team-gateway`) here by setting `CLOUD_ADDRESS` on its connector to this Worker's address. `/api/mcp` is reached with the connector token instead.
+3. Sign-in: every page needs a valid Cloudflare Access pass, which the app checks itself. Point the team address (`deploy/team-gateway`) here by setting `CLOUD_ADDRESS` on its connector to this Worker's address. Claude connects through the team address too, with the person's own sign-in ([how](../team-gateway/README.md#let-claude-sign-in)).
 4. Copy the data. More than about 20,000 rows take two days, because of the allowance; the script stops in time and goes on when you run it again:
 
    ```bash

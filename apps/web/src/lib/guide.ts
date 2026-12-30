@@ -141,7 +141,8 @@ export const PAGE_GUIDES: PageGuide[] = [
     how: [
       { text: "Engines & access holds the search location, accounts and keys. Schedule & network holds the daily audit and the most it may spend." },
       { text: "Slack tells you about problems, and your team the day's result, in the channels you choose." },
-      { text: "Changes apply to the next audit, after you save." },
+      { text: "Claude connector shows how you and the team use PrismGEO from Claude, and what each role gets there." },
+      { text: "Changes to the client, engines and schedule apply to the next audit, after you save. Slack saves at once." },
     ],
   },
   {
@@ -151,7 +152,7 @@ export const PAGE_GUIDES: PageGuide[] = [
     what: "Who can open PrismGEO, and what they can do.",
     how: [
       { text: "Give each person the smallest role that fits. Preview shows PrismGEO as that role." },
-      { text: "Changes count from the person's next click. Only company addresses can sign in." },
+      { text: "Changes count from the person's next click, also in Claude. Only company addresses can sign in." },
     ],
   },
 ];

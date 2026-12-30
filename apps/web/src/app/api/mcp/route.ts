@@ -14,9 +14,9 @@ export const dynamic = "force-dynamic";
 let warnedAboutQueryToken = false;
 
 /**
- * Constant-time check of the connector token. Clients that can send headers (Claude Code) use
- * "Authorization: Bearer <token>". claude.ai custom connectors cannot, so ?token= is still
- * accepted, with a one-time warning: a token in the URL ends up in reverse-proxy and tunnel logs.
+ * Constant-time check of the connector token, sent as "Authorization: Bearer <token>" (Claude Code,
+ * and claude.ai custom connectors with a request header). ?token= still works for connectors set up
+ * before, with a one-time warning: a token in the URL ends up in reverse-proxy and tunnel logs.
  */
 function authorized(request: Request): boolean {
   const expected = Buffer.from(getConnectorToken());

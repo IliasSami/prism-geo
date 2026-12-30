@@ -67,7 +67,7 @@ function stepsFor(brand: BrandRecord): Step[] {
     {
       done: scheduleEnabled === true,
       title: "Turn on the daily audit",
-      detail: scheduleEnabled ? `Up to ${plural(schedulePromptsPerDay ?? 15, "question")} a day, while PrismGEO is running` : "Asks some questions every day, so the numbers stay current without you",
+      detail: scheduleEnabled ? `Up to ${plural(schedulePromptsPerDay ?? 15, "question")} a day${process.env.PRISMGEO_STANDBY_FILE || "__prismStorage" in globalThis ? "" : ", while PrismGEO is running"}` : "Asks some questions every day, so the numbers stay current without you",
       action: go("/settings?tab=schedule", "Open the schedule"),
     },
   ];

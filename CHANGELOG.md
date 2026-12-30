@@ -5,12 +5,18 @@ All notable changes to PrismGEO are listed here. Versions follow [Semantic Versi
 ## Unreleased
 
 ### Added
+- **Claude through the team address.** Settings → Claude connector now shows the address everyone can connect their own Claude to, the steps, and which role gets which tools; the Guide shows the same to the team. The gateway guide explains how the Cloudflare login accepts Claude (Managed OAuth).
 - **Slack connection** (Settings, Slack): paste an incoming webhook for a private channel to hear about problems within a quarter of an hour (each once, then daily while it lasts), and one for the team to get a daily summary. The page has the steps in Slack; an address is saved only after Slack accepted a test message, and is never shown again. With a standby, only the PrismGEO in charge posts.
 - **PrismGEO can run on Cloudflare's free plan**, without a computer that has to stay on (`deploy/cloudflare`): the dashboard, the API, MCP and the daily audits run in one Durable Object with its own SQLite database. There is no browser there, so engines are asked through keys and data providers. Includes scripts that copy the data there and back and compare every row.
 - **A standby on Cloudflare** (`CHECKS=standby`, `deploy/cloudflare/standby.mjs`): it receives every change within minutes, asks the daily questions only after the computer was silent for 6 hours, and hands its answers back when the computer returns. Computer and standby never ask at the same time (`PRISMGEO_STANDBY_FILE`).
 - `PRISMGEO_NO_BROWSER=1` for servers that cannot run a browser: engines are asked through their keys, whatever mode is saved.
 
+### Changed
+- The Claude page gives the shared connector token and local paths only to the PrismGEO computer itself, no longer to an admin who opens it through the team address.
+- For claude.ai through a tunnel, the token is sent as a request header instead of in the address. Existing connectors keep working.
+
 ### Fixed
+- Settings said that no cloud service holds the data, also with a standby on Cloudflare. Storage, keys and schedule now say where the data is and what runs when, and the backup names the Slack addresses it contains.
 - **An engine with room for only part of its questions is asked the rest later the same day.** When a follow-up had room for one question and got its answer, the engine's other questions of that day were dropped.
 
 ## 1.0.0-beta.10 (2026-12-28)

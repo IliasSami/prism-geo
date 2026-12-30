@@ -6,6 +6,8 @@ import { can, permissionsOf } from "@/lib/team/actor";
 import { accessConfig } from "@/lib/team/access";
 import { activeBrandFromCookies } from "@/app/api/_lib/brand";
 import { PAGE_GUIDES, TERMS } from "@/lib/guide";
+import { CLAUDE_ABILITIES, claudeAddress } from "@/lib/claude";
+import { ClaudeSteps } from "@/components/ClaudeSteps";
 import { Card, CardHeader, LinkButton, PageHeader } from "@/components/ui";
 import { FirstSteps } from "@/components/guide/FirstSteps";
 import { GuideLines } from "@/components/guide/GuideLines";
@@ -20,6 +22,8 @@ export default async function GuidePage() {
   const brand = await activeBrandFromCookies();
   const permissions = permissionsOf(actor);
   const pages = PAGE_GUIDES.filter((p) => permissions.includes(p.needs) && (!p.teamOnly || accessConfig().enabled));
+  // People who only see the summary would get nothing useful from Claude
+  const claude = can(actor, "view.insights") ? claudeAddress(accessConfig().enabled) : null;
   return (
     <div className="space-y-6">
       <PageHeader title="Guide" description="PrismGEO asks AI assistants the questions your buyers ask, keeps their real answers, and counts who gets named and cited." />
@@ -54,6 +58,16 @@ export default async function GuidePage() {
           ))}
         </ul>
       </Card>
+
+      {claude && (
+        <Card>
+          <CardHeader
+            title="Use it from Claude"
+            description={`Ask in your own words. In your role, Claude can use: ${CLAUDE_ABILITIES.filter((a) => can(actor, a.needs) && !(a.needs === "data.export" && actor.brandIds)).map((a) => a.title.toLowerCase()).join(", ")}.`}
+          />
+          <ClaudeSteps address={claude} />
+        </Card>
+      )}
 
       <Card className="overflow-hidden">
         <CardHeader title="Words used here" />
