@@ -26,3 +26,11 @@ export function notifyDesktop(title: string, body: string): void {
     // a notification must never break an audit
   }
 }
+
+/**
+ * Lets the Slack check (slack.ts) look for problems at the next minute instead of the next quarter of
+ * an hour. It lives here, without imports of its own, so that the audits do not have to load slack.ts.
+ */
+export function slackCheckSoon(): void {
+  (globalThis as { __prismSlackNext?: number }).__prismSlackNext = 0;
+}

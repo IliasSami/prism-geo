@@ -64,6 +64,8 @@ Open **http://localhost:3333**. The installer downloads PrismGEO, its dependenci
 
 **Hear about problems:** `pnpm health` checks that the server answers, the daily audit ran, every engine answered in the last 48 hours, nobody is needed for a human check, and balances and keys work. It asks no engine and uses no AI model. Run it once a day from cron or launchd with `--notify`: a problem then shows as a desktop notification and, with `PRISMGEO_ALERT_WEBHOOK` set, in your chat. It exits with 1 when something is wrong. `--backups=<folder>` also checks the age of your own backups.
 
+**Slack:** connect it under Settings → Slack; the steps are on that page. PrismGEO then reports problems by itself while it runs. Keep `pnpm health --notify` on a timer as well: it tells the same channel when PrismGEO is down. A server started on a copy of your data needs `PRISMGEO_NO_NOTIFY=1`, or it posts too.
+
 **Docker** (no Node.js needed): see [Docker](#docker).
 
 ## How to use it, step by step

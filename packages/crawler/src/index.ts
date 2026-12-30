@@ -27,5 +27,6 @@ export * from "./queue/autopilot";
 export * from "./queue/team-queue";
 export * from "./engines/notify";
 export * from "./health";
+export * from "./slack";
 export { paidRouteEmpty, paidDailyLimitUsd, paidSpentTodayUsd } from "./engines/cost-ladder";
 export * from "./engines/engine-settings";

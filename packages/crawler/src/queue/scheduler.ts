@@ -1,6 +1,7 @@
 import { onRestart } from "../restart";
 import { engineSettingsHere } from "../engines/engine-settings";
 import { inCharge } from "./in-charge";
+import { runSlack } from "../slack";
 import { ENGINE_IDS } from "@prismgeo/core";
 import { getActiveBrand, getRawDb, getSettings, setSettings } from "@prismgeo/db";
 import { runPendingCalibration } from "./calibrate";
@@ -401,6 +402,7 @@ export function startScheduler(): void {
         // Last, so audits the team asked for only use what the others leave
         .then(() => runTeamQueue())
         .catch((err) => console.error("[Team queue]", err)),
+      runSlack().catch((err) => console.error("[Slack]", (err as Error).message)),
     ]);
   };
   // On Cloudflare nothing runs between requests: its alarm makes the check (deploy/cloudflare)
