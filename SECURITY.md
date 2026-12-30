@@ -4,8 +4,8 @@
 
 | Version | Supported |
 | ------- | --------- |
-| 1.x (including 1.0.0 beta releases) | Yes |
-| Earlier development builds | No |
+| 1.x | Yes |
+| 1.0.0 beta releases and earlier | No, please upgrade |
 
 Security fixes are released for the latest 1.x version. Upgrade to it before reporting.
 

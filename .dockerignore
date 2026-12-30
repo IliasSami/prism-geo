@@ -1,6 +1,8 @@
 # Dependencies and build output are rebuilt inside the image
 **/node_modules
 **/.next
+**/.open-next
+**/wrangler.private.jsonc
 **/dist
 **/*.tsbuildinfo
 

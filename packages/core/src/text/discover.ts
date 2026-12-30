@@ -6,7 +6,7 @@ import { canonicalCountry } from "./localisation";
  * Companies the engines name that are not tracked yet, as suggestions for the Competitors page.
  *
  * Candidates come from the structure engines use to present vendors: a list item or heading that
- * starts with a brand-like name ("1. Retell AI — ...", "Vapi", "CallFlows AI: ..."). A candidate is
+ * starts with a brand-like name ("1. Northwind AI — ...", "Contoso", "Fabrikam AI: ..."). A candidate is
  * kept only when it heads an item in at least two answers and is named in at least `minAnswers`
  * answers, so one-off words and generic headings ("Pricing", "Best for") drop out. Nothing is
  * tracked automatically; the user decides.

@@ -2,7 +2,9 @@
 
 All notable changes to PrismGEO are listed here. Versions follow [Semantic Versioning](https://semver.org/).
 
-## Unreleased
+## 1.0.0 (2026-12-31)
+
+The first stable release. Upgrading from a beta: get the new version and start PrismGEO; your data is kept and updated by itself. Make a backup first (Settings, Data).
 
 ### Added
 - **Claude through the team address.** Settings → Claude connector now shows the address everyone can connect their own Claude to, the steps, and which role gets which tools; the Guide shows the same to the team. The gateway guide explains how the Cloudflare login accepts Claude (Managed OAuth).
