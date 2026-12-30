@@ -5,25 +5,26 @@
 <p align="center">
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="License: MIT"></a>
   <a href="https://github.com/IliasSami/prism-geo/actions/workflows/ci.yml"><img src="https://github.com/IliasSami/prism-geo/actions/workflows/ci.yml/badge.svg" alt="CI"></a>
-  <img src="https://img.shields.io/badge/status-public%20beta-5A37EE" alt="Status: public beta">
+  <a href="https://github.com/IliasSami/prism-geo/releases/latest"><img src="https://img.shields.io/github/v/release/IliasSami/prism-geo?color=5A37EE" alt="Latest release"></a>
 </p>
 
 # PrismGEO
 
 **Track how AI assistants name your brand.** PrismGEO asks ChatGPT, Gemini, Perplexity, Google AI Overviews and AI Mode, and Microsoft Copilot the questions your buyers ask, stores only the answers the engines actually give, and shows how often each one names and cites you versus your competitors, and what to do about it. It works for free (your own browser and free accounts, paced so they are never exhausted) or with paid routes for steady, in-market data, and Claude can use it directly through MCP.
 
-Everything runs on your machine: a Next.js dashboard, a Playwright crawler and a single SQLite file. No telemetry, no hosted service.
+Everything runs on your machine: a Next.js dashboard, a Playwright crawler and a single SQLite file. No telemetry, no hosted service of ours. Optional: share it with a team behind your own login, or keep a copy on your own free Cloudflare account.
 
-> **Beta testers wanted.** We are taking **10 beta users** (SEO and GEO consultants, agencies, in-house marketers) for feedback before the wider launch. [Apply here](https://github.com/IliasSami/prism-geo/issues/new?template=beta-tester.yml). It takes two minutes.
+> **Using PrismGEO?** [Share your feedback](https://github.com/IliasSami/prism-geo/issues/new?template=feedback.yml). It takes two minutes and decides what comes next.
 
 ## Tested
 
-PrismGEO is in public beta. This is what has been tested, and what has not:
+What has been tested for version 1.0, and what has not:
 
-- **Automated checks on every push:** lint, type checks for every package, more than 300 unit and integration tests, a production build on Node 22.13 and 24, a dependency audit, a Docker build, and a fresh install that starts and opens the setup wizard on Ubuntu, macOS and Windows ([CI](https://github.com/IliasSami/prism-geo/actions/workflows/ci.yml)).
-- **A real audit (October 2026):** 110 buyer questions for a real ecommerce SaaS brand and 5 competitors, run from one laptop with no API keys. ChatGPT (logged out) returned 133 answers and Gemini (logged out) 129, all stored with their sources, mentions and stance. Real-world problems found in that audit are fixed in [CHANGELOG.md](CHANGELOG.md) (for example, an engine's "I encountered an error" reply is now a failure, not an answer).
-- **What didn't work without keys:** Google blocked AI Overviews and AI Mode for the automated browser on that connection, and logged-out Perplexity hit its anonymous cap after a few questions. PrismGEO recorded these as failures with the reason, as designed. For dependable Google and Perplexity data, add a free SerpApi key and a free Gemini key, or a signed-in session ([below](#staying-within-free-limits-automatic)).
-- **Live-verified 1–2 November 2026** with signed-in sessions on all five engines: human checks and sign-ins raised in the bell and completed by a person while the audit waited; ChatGPT's signed-in session ignoring automated questions (now asked logged out instead, and labelled so); Copilot's move to copilot.com (its page currently fails to load its own texts and keeps questions unsent, reported as "not accepted").
+- **Automated checks on every push:** lint, type checks for every package, more than 350 unit and integration tests, a production build on Node 22.13 and 24, a dependency audit, a Docker build, a Cloudflare build, and a fresh install that starts and opens the setup wizard on Ubuntu, macOS and Windows ([CI](https://github.com/IliasSami/prism-geo/actions/workflows/ci.yml)).
+- **Real use:** it has asked real buyer questions since October 2026, on macOS, with ChatGPT, Gemini, Perplexity, Google AI Overviews and Google AI Mode. Problems found on the way are fixed and listed in [CHANGELOG.md](CHANGELOG.md).
+- **What the free browser alone cannot do:** Google blocks AI Mode for automated browsers and AI Overviews after a few dozen searches, and logged-out Perplexity stops after a few questions. PrismGEO records these as failures with the reason, never as answers. For dependable Google data add a free SerpApi key; for Perplexity connect a free account ([below](#staying-within-free-limits-automatic)).
+- **Not yet reliable:** Microsoft Copilot. Its page kept questions unsent when last tested (November 2026); capture it by hand meanwhile.
+- **New, use with care:** running on Cloudflare ([deploy/cloudflare](deploy/cloudflare/README.md)). The copying, its row-by-row check and the switch rules are tested; a standby taking over after a real, long outage has not happened yet.
 - **Location:** a browser answers for the country your computer connects from. To measure another market (e.g. the US from abroad), use a provider route that asks from that country. See [Search location](#search-location-ask-from-your-buyers-country).
 
 ## What you get
@@ -36,7 +37,8 @@ PrismGEO is in public beta. This is what has been tested, and what has not:
 | **Sources** | Every page the engines cited, grouped by page or site, and the passages answers reused (only stored when the answer shares phrases with the page). |
 | **Answers** | The full text each engine returned, with its sources and the web searches it ran (when exposed). |
 | **The bell** (header) | What needs you right now: a human check or sign-in an engine is waiting for, with the questions held on it. Complete it yourself in the window that opens on the PrismGEO computer, and the audit carries on. |
-| **Prompts / Engines / Settings** | Manage tracked questions; engine health and question coverage per engine; client profile, competitors, API keys, schedule and the Claude connector. |
+| **Today / Tasks / Requests / Reports** | For a team: what needs a decision, who does what, suggested questions and competitors, and reports kept as they were on a day. |
+| **Questions / Engines / Settings / People** | Manage tracked questions; engine health and question coverage per engine; client profile, competitors, API keys, schedule, Slack and the Claude connector; who may sign in and what they may do. |
 
 **Accuracy rule:** only answers an engine actually returned are stored. Blocks, rate limits, empty pages and "no AI Overview" are recorded as failures with a reason (and a screenshot in `data/crawl-debug/`), never filled in.
 
@@ -70,7 +72,7 @@ Open **http://localhost:3333**. The installer downloads PrismGEO, its dependenci
 
 ## How to use it, step by step
 
-1. **Add your client.** The first visit opens the setup wizard: your brand (name, website, category), its competitors, the buyer questions to track, and the country your buyers are in. PrismGEO drafts 10 questions from your category; edit them, and add more later on **Prompts**.
+1. **Add your client.** The first visit opens the setup wizard: your brand (name, website, category), its competitors, the buyer questions to track, and the country your buyers are in. PrismGEO drafts 10 questions from your category; edit them, and add more later on **Questions**.
 2. **Choose how engines are reached** (Settings → Engines & access). The **Accounts and keys** table at the top shows, for every engine, the browser account in use, the keys saved and the order an audit tries them. Free: keep **Hybrid** and connect your own free accounts under **Signed-in sessions** on the same tab (a window opens, you sign in yourself; PrismGEO never sees passwords). Steadier and in-market: add a free SerpApi key, a Gemini key with billing, or the DataForSEO data provider, and pick the **search location** (your buyers' country). Every key field takes several keys (see [Several keys per service](#several-keys-per-service)).
    A checklist on **Overview** and **Today** then leads through what is left, up to the daily audit. The **?** at the top of each page says how to read it, and **Guide** in the menu explains every page and word, for your role.
 3. **Run a first audit.** Press **Run audit** in the header, pick a few questions and 1 run each. Engines run in parallel, one page at a time each, at a safe human pace; the dialog shows progress, keeps running if you close it, and has **Stop audit** (questions not asked yet stay unanswered for later).
@@ -204,7 +206,7 @@ pnpm crawl --engines=chatgpt,gemini --samples=3 --brand=<id or slug>
 
 Everything PrismGEO knows is in `data/`: the database `prismgeo.db`, plus `browser-profiles/` (signed-in sessions), `logs/`, `backups/` and `crawl-debug/`.
 
-**Backup.** Settings → Data → **Download .db** (or `GET /api/backup`) streams a consistent snapshot of the whole database, for every client. The file contains your **API keys, the proxy password and the Claude connector token** in plain text: store it like a password. From a shell, with the server running or not: `sqlite3 data/prismgeo.db ".backup 'prismgeo-backup.db'"`.
+**Backup.** Settings → Data → **Download .db** (or `GET /api/backup`) streams a consistent snapshot of the whole database, for every client. The file contains your **API keys, the proxy password, the Slack addresses and the Claude connector token** in plain text: store it like a password. From a shell, with the server running or not: `sqlite3 data/prismgeo.db ".backup 'prismgeo-backup.db'"`.
 
 **Restore.**
 1. Stop PrismGEO (`Ctrl+C`, or `docker compose stop`).
@@ -223,8 +225,8 @@ PrismGEO is self-hosted and starts as a single-user tool **without a login**: an
 - **Host allowlist.** The server answers only to `localhost`, `127.0.0.1`, `[::1]`, the host in `PRISMGEO_URL` and the names in `PRISMGEO_ALLOWED_HOSTS`; any other `Host` or `X-Forwarded-Host` gets `421`. This stops DNS-rebinding attacks from web pages you visit. `0.0.0.0` is never accepted as a host name.
 - **Same-origin JSON writes.** API calls that change data must be `application/json` from the dashboard's own origin; other pages cannot submit forms to it.
 - **Expose it only behind authentication.** To reach PrismGEO from other machines, set `PRISMGEO_HOST=0.0.0.0` (or publish the Docker port) **and** put a reverse proxy with authentication in front (basic auth, OAuth proxy, Tailscale, Cloudflare Access...), then add its host name to `PRISMGEO_ALLOWED_HOSTS`.
-- **The MCP endpoint** (`/api/mcp`) is the exception: without team login it is protected by its own random token so a tunnel can reach it. Anyone with the token can read your data and start crawls; if it leaks, rotate it with `sqlite3 data/prismgeo.db "DELETE FROM system_settings WHERE key = 'mcp_connector_token'"` (a new one is created on next use). Prefer the `Authorization: Bearer` header; a token in the URL (`?token=`, needed for claude.ai) ends up in proxy and tunnel logs.
-- **Secrets at rest.** API keys, the proxy password and the connector token are stored unencrypted in `data/prismgeo.db`, and signed-in sessions in `data/browser-profiles/`. Keep `data/` private (it is git-ignored and excluded from Docker builds) and treat backups as secrets.
+- **The MCP endpoint** (`/api/mcp`) is the exception: without team login it is protected by its own random token so a tunnel can reach it. Anyone with the token can read your data and start crawls; if it leaks, rotate it with `sqlite3 data/prismgeo.db "DELETE FROM system_settings WHERE key = 'mcp_connector_token'"` (a new one is created on next use). Prefer the `Authorization: Bearer` header; a token in the URL (`?token=`, still accepted for older connectors) ends up in proxy and tunnel logs.
+- **Secrets at rest.** API keys, the proxy password, the Slack addresses and the connector token are stored unencrypted in `data/prismgeo.db`, and signed-in sessions in `data/browser-profiles/`. Keep `data/` private (it is git-ignored and excluded from Docker builds) and treat backups as secrets.
 
 ### Team login
 
@@ -271,12 +273,15 @@ CI runs these on Node 22.13.0 and 24, plus `pnpm audit --prod --audit-level=high
 
 PrismGEO ships an MCP server so Claude (Desktop, Code, or claude.ai) can read your data and run actions: overview, visibility report, answers, crawl status, start a crawl, add prompts and competitors, and guarded read-only SQL (one statement, at most 500 rows, stopped after a few seconds, never the settings table). Starting an audit of more than 50 runs needs an explicit confirmation, and answer text is returned as untrusted content.
 
-`pnpm bootstrap` prints the exact commands for your machine, and Settings → **Claude connector** shows ready-to-paste config for:
+**With a team address** (see [Share it with a team](deploy/team-gateway/README.md)), everyone connects their own Claude to `https://<your-address>/api/mcp` as a custom connector, on claude.ai and in the Claude apps. They sign in as on the website, and Claude gets the tools of their role: only admins can start audits or change what is tracked. The login must accept Claude: [Let Claude sign in](deploy/team-gateway/README.md#let-claude-sign-in).
 
-- **Claude Desktop** (local stdio server; recommended): `{"mcpServers": {"prismgeo": {"command": "pnpm", "args": ["--silent", "--dir", "/path/to/prism-geo", "mcp"]}}}` (`--silent` keeps pnpm's own output off the protocol)
+**On the computer PrismGEO runs on**, `pnpm bootstrap` prints the exact commands, and Settings → **Claude connector** shows ready-to-paste config:
+
+- **Claude Desktop** (local stdio server): `{"mcpServers": {"prismgeo": {"command": "pnpm", "args": ["--silent", "--dir", "/path/to/prism-geo", "mcp"]}}}` (`--silent` keeps pnpm's own output off the protocol)
 - **Claude Code, local**: `claude mcp add prismgeo -- pnpm --silent --dir /path/to/prism-geo mcp`
 - **Claude Code, over HTTP** (while the dashboard runs): `claude mcp add --transport http prismgeo http://localhost:3333/api/mcp --header "Authorization: Bearer <token>"`
-- **claude.ai**: needs an HTTPS tunnel to your machine; the token is part of the URL
+
+**claude.ai without a team address** needs an HTTPS tunnel to your machine. Add `https://<tunnel>/api/mcp` as a custom connector and send the token as the `Authorization` request header.
 
 ## Configuration
 

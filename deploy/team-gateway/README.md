@@ -31,6 +31,17 @@ You need a Cloudflare account, `cloudflared` and `npx wrangler login`. **Do the 
 
 6. Open **People** on the computer itself and add everyone with a role. A person needs both: the Access policy and an entry here.
 
+## Let Claude sign in
+
+The login page only works in a browser. To let people use PrismGEO from claude.ai and the Claude apps, switch on **Managed OAuth** for the same Access application (Zero Trust → Access → Applications → your application → Advanced settings):
+
+- Allowed redirect URIs: `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`. Leave localhost and loopback clients off, unless people should also connect Claude Code from their own computers.
+- Access token lifetime 15 minutes; grant session for example 2 weeks, after which people sign in again.
+
+Who may sign in does not change: the same Access policy and the same list under **People** apply, and a person's role decides which tools Claude gets. Settings → **Claude connector** shows the address and the steps for the team.
+
+Programs that are not browsers now get status 401 with sign-in details instead of a redirect (302). Adjust a monitor that expects 302.
+
 ## Check it
 
 - In a private window the address shows the Cloudflare login, also `https://anything.<your-project>.pages.dev`.

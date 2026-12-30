@@ -200,9 +200,13 @@ test("an admin on another device can check, close and dismiss a request without 
 
 test("the Claude setup never offers the shared token through the team address", async () => {
   const connector = await load("connector");
-  const info = (await (await connector.GET(await remote("GET", "/api/connector", emailOf("admin")))).json()) as { teamLogin: boolean; claudeCode: string; httpUrl: string };
-  assert.equal(info.teamLogin, true);
-  assert.ok(info.httpUrl.startsWith("http://localhost:") && !info.claudeCode.includes(TEAM_HOST));
+  const text = await (await connector.GET(await remote("GET", "/api/connector", emailOf("admin")))).text();
+  const info = JSON.parse(text) as { teamLogin: boolean; computer: unknown };
+  assert.deepEqual([info.teamLogin, info.computer], [true, null]);
+  assert.ok(!text.includes(mcp.getConnectorToken()));
+  // On the computer itself the token is there, for the local address only
+  const own = (await (await connector.GET(local("GET", "/api/connector"))).json()) as { computer: { claudeCode: string; httpUrl: string } };
+  assert.ok(own.computer.httpUrl.startsWith("http://localhost:") && own.computer.claudeCode.includes(mcp.getConnectorToken()) && !own.computer.claudeCode.includes(TEAM_HOST));
 });
 
 test("this computer keeps working without a login; anything that came through a tunnel does not count as it", () => {

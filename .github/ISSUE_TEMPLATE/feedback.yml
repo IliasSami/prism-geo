@@ -1,0 +1,38 @@
+name: Share feedback
+description: Tell us how you use PrismGEO, what works and what is missing.
+title: "Feedback: <one line>"
+labels: ["feedback"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you. **This issue is public.** Don't include private client names, data or API keys.
+  - type: dropdown
+    id: role
+    attributes:
+      label: What best describes you?
+      options:
+        - SEO / GEO consultant
+        - Agency
+        - In-house marketer
+        - Founder
+        - Developer
+        - Other
+  - type: textarea
+    id: feedback
+    attributes:
+      label: What works well, and what is missing or confusing?
+      description: For example, which AI engines and countries matter to you, and where you got stuck.
+    validations:
+      required: true
+  - type: dropdown
+    id: setup
+    attributes:
+      label: Where do you run it?
+      options:
+        - macOS
+        - Windows
+        - Linux
+        - Docker or a server
+        - Cloudflare
+        - Not installed yet

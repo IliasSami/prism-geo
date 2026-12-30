@@ -1,8 +1,8 @@
 /**
  * Answers tailored to where the crawler runs, not to the market being measured.
  *
- * Logged-out engines localise by the visitor's location: run from Dhaka, ChatGPT adds sections
- * such as "Bangladesh / South Asia" or "if your business operates in Bangladesh". Those answers
+ * Logged-out engines localise by the visitor's location: run from Mumbai, ChatGPT adds sections
+ * such as "India / South Asia" or "if your business operates in India". Those answers
  * describe a different buyer, so they are flagged (flags_json.localisedTo) and reported, never
  * silently mixed in. Only strong signals count, and only for the machine's own country (or its
  * region) when that country is not a market being measured and the question does not name it.

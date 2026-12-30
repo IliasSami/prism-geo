@@ -160,7 +160,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
     { name: "prismgeo", version: pkg.version },
     {
       instructions:
-        "PrismGEO tracks how AI answer engines (ChatGPT, Perplexity, Gemini, Google AI Overviews, Copilot) mention and cite a brand versus its competitors. " +
+        "PrismGEO tracks how AI answer engines (ChatGPT, Perplexity, Gemini, Google AI Overviews, Google AI Mode, Copilot) mention and cite a brand versus its competitors. " +
         "Start with get_workspace_overview, then get_visibility_report. Use list_runs/get_run to read the actual answers behind any number. " +
         "Failures (blocked, rate-limited, no AI Overview) are reported separately and are never counted as answers. " +
         "Runs have a capture_method: 'browser' (logged-out consumer app), 'browser_signed_in', 'api' (model API), 'provider' (consumer interface captured by a data provider such as DataForSEO) or 'manual' (asked by a person and saved with the capture extension). Small samples are noisy: always state run counts.",
@@ -268,7 +268,7 @@ export function createPrismMcpServer(options: PrismMcpOptions = {}): McpServer {
   }
       const W = where.join(" AND ");
       const totalRuns = Number(get(`SELECT COUNT(*) AS n FROM prompt_runs r WHERE ${W}`, ...params)?.n || 0);
-      if (totalRuns === 0) return json({ brand: brand.name, totalRuns: 0, note: "No captured runs match. Start a crawl with start_crawl." });
+      if (totalRuns === 0) return json({ brand: brand.name, totalRuns: 0, note: "No captured runs match. An admin can start an audit." });
 
       const byEngine = all(
         `SELECT r.engine, COUNT(*) AS runs,
